@@ -8,8 +8,8 @@ video, were used only to understand what the controls do.
 In Logic: **Audio Units > particledots > MODUQUAD** (Audio FX slot), or **AU MIDI-controlled Effects > particledots >
 MODUQUAD** (instrument slot of a Software Instrument track).
 
-Status: **milestone 2 built (0.2.0): modulation and factory presets; waiting for the Logic test on the Intel Mac.**
-Milestone 1 (0.1.1) finished and tested on both Macs.
+Status: **finished: milestone 2 (0.2.0, modulation and factory presets) tested in Logic on the Intel Mac and works.**
+Milestone 1 (0.1.1) tested on both Macs. Both planned milestones are done; ideas for later are listed below.
 
 ## The panel
 
@@ -252,6 +252,13 @@ Fonts: Space Grotesk (SIL Open Font License, `plugin/Fonts/OFL-SpaceGrotesk.txt`
 Open Font License, `plugin/Fonts/OFL-Marcellus.txt`), both built into the plugin.
 
 ## Test results
+
+**Milestone 2 (0.2.0), 2026-12-04: works.** Intel Mac (macOS 12.7.8, Logic Pro 10.7.8), run 47430894381, at Quality
+8x throughout: every preset through the panel's Preset menu (no preset clearly louder or quieter, no clicks, Quality
+stayed at 8x), Transient Resonator on drums, Feedback Distortion across the Q knob, Tempo Wobble in time and following
+a tempo change, a 20 Hz square LFO at full depth on Frequency and Level (no clicks), Note Sweep and FM Plucks played as
+an AU MIDI-controlled effect with a side chain, and saving and reopening the project: all worked, with no distortion
+and no peaks in the noise.
 
 **Milestone 1 (0.1.0 and 0.1.1), 2026-12-04: works.**
 

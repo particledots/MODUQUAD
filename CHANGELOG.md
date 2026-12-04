@@ -17,6 +17,10 @@
 - With every modulation Off the sound is exactly the 0.1.1 sound (proved against a frozen copy of the 0.1.1 engine).
 - Same 43 controls (ids, order, ranges, defaults, menus): nothing added, renamed, reordered or re-ranged.
 
+Logic test (Intel Mac, Logic Pro 10.7.8, 2026-12-04, at Quality 8x): works. Every preset, Transient Resonator, Feedback
+Distortion, Tempo Wobble with a tempo change, a 20 Hz square LFO at full depth on Frequency and Level, Note Sweep and FM
+Plucks with notes, and saving and reopening the project: no clicks, no distortion, no peaks.
+
 ## 0.1.1 (milestone 1 fix)
 
 - Q rings much longer. In 0.1.0 a ping at 1.2 kHz died away in about 0.09 s at 2:00 and 0.7 s at full, so turning
