@@ -2,7 +2,7 @@
 // Plain C++17, no plugin code.
 //
 // The list matches the plugin's full control list, which was fixed in the first build (0.1.0, milestone 1) so that saved
-// projects never change. The modulation settings (milestone 2) are already here; in 0.1.0 they do nothing.
+// projects never change. The modulation settings (milestone 2) were already here in 0.1.0 and work from 0.2.0.
 
 #pragma once
 
@@ -19,10 +19,10 @@ namespace mq
     enum OutMode { OutStereo = 0, OutMono = 1 };
     enum Type { TypeLP = 0, TypeBP = 1, TypeHP = 2, TypeSP = 3, kNumTypes = 4 };
 
-    // What drives a !!¡¡ input. LFO 1 .. Follower arrive in milestone 2 (silent before).
+    // What drives a !!¡¡ input. LFO 1 .. Follower work from 0.2.0 (milestone 2; silent in 0.1.x).
     enum BangSource { BangOff = 0, BangNotes, BangInput, BangSide, BangLfo1, BangLfo2, BangEnv, BangFollow, kNumBangSources };
 
-    // Milestone 2: modulation sources and targets.
+    // Milestone 2 (0.2.0): modulation sources and targets.
     enum ModSource { ModOff = 0, ModLfo1, ModLfo2, ModEnv, ModFollow, ModNoteSine, ModFeedback, ModSide, kNumModSources };
     enum ModTarget { TargetLevel = 0, TargetFreq, TargetRadL, TargetRadR, TargetQ, kNumModTargets };
     // Radiate R's source menu has one more entry at the top: "Same as Rad L" (the hardware's normalling).
@@ -114,6 +114,19 @@ namespace mq
     inline float envDecayMs (float v) { return 5.0f * std::pow (2000.0f, std::clamp (v, 0.0f, 1.0f)); }   // 5 ms .. 10 s
     inline float followMs (float v) { return 1.0f * std::pow (500.0f, std::clamp (v, 0.0f, 1.0f)); }      // 1 .. 500 ms
 
+    // LFO Sync on: the Rate knob picks one of these lengths of one cycle (in beats; a bar is 4 beats), slowest first.
+    inline constexpr int kNumDivisions = 16;
+    inline constexpr double kDivisionBeats[kNumDivisions] = { 32.0, 16.0, 8.0, 4.0, 2.0, 1.5, 4.0 / 3.0, 1.0, 0.75, 2.0 / 3.0,
+                                                              0.5, 0.375, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+    inline constexpr const char* kDivisionNames[kNumDivisions] = { "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4 dot",
+                                                                   "1/2 trip", "1/4", "1/8 dot", "1/4 trip", "1/8", "1/16 dot",
+                                                                   "1/8 trip", "1/16", "1/16 trip", "1/32" };
+    inline int divisionIndex (float v) { return std::clamp ((int) (std::clamp (v, 0.0f, 1.0f) * (float) kNumDivisions), 0, kNumDivisions - 1); }
+
+    // Modulation depth (the attenuverters, -1 .. +1) at full: Frequency +-4 octaves; Level, Radiate L / R and Q move their
+    // knob by up to its whole travel (so Level keeps its exponential response, as the module's VCA does with a CV).
+    inline constexpr float kFreqModOct = 4.0f;
+
     // "1.20 kHz" / "640 Hz" / "45.3 Hz"
     inline void formatHz (float hz, char* buf, int size)
     {
@@ -144,12 +157,22 @@ namespace mq
         bool limit = true;
         int quality = 1;                      // 0 = 2x, 1 = 4x, 2 = 8x oversampling (halved at 88.2 kHz and up)
 
-        // milestone 2 (stored, not used in 0.1.0)
+        // milestone 2 (stored since 0.1.0, used from 0.2.0)
         float lfoRate[2] = { 0.4f, 0.55f };
         int lfoShape[2] = { ShapeSine, ShapeSine };
         bool lfoSync[2] = { false, false };
         float envAttack = 0.1f, envDecay = 0.4f, followSpeed = 0.4f;
+        // the source menus' entries (Radiate R's menu has "Same as Rad L" first: see modSourceOf)
         int modSource[kNumModTargets] = { ModOff, ModOff, ModOff, RadRSameAsL, ModOff };
         float modDepth[kNumModTargets] = {};
     };
+
+    // The source a target really uses (Radiate R's "Same as Rad L" resolved), as a ModSource.
+    inline int modSourceOf (const Params& p, int target)
+    {
+        if (target != TargetRadR) return std::clamp (p.modSource[target], 0, kNumModSources - 1);
+        const int r = p.modSource[TargetRadR];
+        if (r == RadRSameAsL) return std::clamp (p.modSource[TargetRadL], 0, kNumModSources - 1);
+        return std::clamp (r - 1, 0, kNumModSources - 1);
+    }
 } // namespace mq

@@ -5,7 +5,8 @@
 //   - the fixed artwork (frames, titles, labels, knob arcs, the flow lines, the core boxes) is a child component drawn
 //     once into a stored picture (redrawn only when the window opens or the zoom changes);
 //   - 30 times a second only the live areas are redrawn: the peaks strip, the value texts, the cores' frequencies and
-//     lamps, the !!¡¡ and HIT lamps, and the level lights. Nothing is drawn while the window is closed.
+//     lamps, the !!¡¡ and HIT lamps, the level lights, and (0.2.0) the modulation sources' lamps, the targets' meters and
+//     the preset's name. Nothing is drawn while the window is closed.
 
 #pragma once
 
@@ -27,7 +28,7 @@ public:
     juce::Component& getBackdrop() { return backdrop; }
     static juce::Array<juce::Rectangle<int>> liveAreas();
     std::vector<MqMenu*> getMenus();
-    struct KnobInfo { const char* id; float x, y, r; const char* label; bool bipolar; bool m2; float room; };
+    struct KnobInfo { const char* id; float x, y, r; const char* label; bool bipolar; float room; };
     static const std::vector<KnobInfo>& knobInfo();
     void refresh() { timerCallback(); }
 
@@ -58,6 +59,7 @@ private:
 
     // the live state shown (updated 30 times a second)
     mq::Params shown;
+    bool sourceUsed[mq::kNumModSources] = {};
     float meterIn[2] = {}, meterOut[2] = {};
     int lastPings = 0, hitFrames = 0;
 };

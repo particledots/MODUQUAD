@@ -8,6 +8,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <moduquad/Engine.h>
+#include <moduquad/Presets.h>
 #include "Parameters.h"
 
 class ModuquadAudioProcessor : public juce::AudioProcessor
@@ -30,10 +31,15 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 12.0; }     // full Q rings for seconds
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return "Init"; }
+    // The factory presets (Logic's preset menu, and the panel's): they set every control except Pitch Snap, Scale, Key
+    // and Quality (and Zoom).
+    int getNumPrograms() override { return mq::presets::kNumPresets; }
+    int getCurrentProgram() override { return currentPreset.load(); }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override
+    {
+        return mq::presets::kInfo[juce::jlimit (0, mq::presets::kNumPresets - 1, index)].name;
+    }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
@@ -41,6 +47,7 @@ public:
 
     juce::AudioProcessorValueTreeState& getValueTreeState() { return apvts; }
     mq::Params readParams() const;                                     // what the engine is given
+    void writeParams (const mq::Params&);                              // sets the controls (not Snap, Scale, Key, Quality)
     const mq::Engine& getEngine() const { return engine; }
 
     // The panel's zoom (saved with the project). Index into kZooms.
@@ -56,6 +63,8 @@ private:
     juce::AudioProcessorValueTreeState apvts;
     mq::Engine engine;
     std::atomic<int> zoom { kDefaultZoom };
+    std::atomic<int> currentPreset { 0 };
+    juce::RangedAudioParameter* prm[MqParams::kNumControls] {};
     std::vector<float> inL, inR, scL, scR, outL, outR;
 
     // Fast access to the current control values (audio thread).

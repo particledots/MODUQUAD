@@ -8,7 +8,8 @@ video, were used only to understand what the controls do.
 In Logic: **Audio Units > particledots > MODUQUAD** (Audio FX slot), or **AU MIDI-controlled Effects > particledots >
 MODUQUAD** (instrument slot of a Software Instrument track).
 
-Status: **milestone 1 finished (0.1.1), tested in Logic on both Macs.** Next: milestone 2 (modulation and presets).
+Status: **milestone 2 built (0.2.0): modulation and factory presets; waiting for the Logic test on the Intel Mac.**
+Milestone 1 (0.1.1) finished and tested on both Macs.
 
 ## The panel
 
@@ -29,9 +30,17 @@ inside gold range arcs, the title in Marcellus between two ornament lines, and b
 - **Outputs**: a 2 x 4 grid of lamps standing in for the module's eight jacks: the L row picks the left output's type,
   the R row the right one's (LP, BP, HP, SP).
 - **Level lights** for the input (left of Level) and the output (right of Outputs), 3 dB per light.
-- **Modulation** and **Presets** are on the panel, dimmed: they arrive in milestone 2.
+- **Modulation** (0.2.0): the sources on the left (LFO 1, LFO 2, Envelope, Follower), each with a lamp after its title
+  (an LFO's blinks at its rate, the Envelope's lights while it is up, the Follower's while the input is above -24 dB);
+  the five targets on the right (Level, Freq, Rad L, Rad R, Q), each with its source menu, its depth (attenuverter) and
+  a small meter beside it showing how far the target is being moved right now. The peaks strip, the cores' frequencies
+  and the FREQ marker follow the modulation too.
+- **Presets** (0.2.0): the Preset menu (the same list as Logic's own preset menu), the preset's full name, and a reminder
+  that presets keep Snap, Scale, Key and Quality.
 - A control that does nothing at the moment is dimmed (Ping's knobs with Notes ping off, Key while Scale is Off, Mono
-  while the left type is SP, the R row while Mono is on, a !!¡¡ knob while its source is Off or a milestone 2 source).
+  while the left type is SP, the R row while Mono is on, a !!¡¡ knob while its source is Off, a target's depth while
+  its source is Off, and a source's own controls while no target and no !!¡¡ uses it: at first load every source is
+  Off, so all the modulation knobs start dimmed and light up as soon as a source is chosen).
 - The window is 840 x 650 at 100%. **Zoom** (75 to 200%, proportions locked) is saved with the project.
 - **Drawing**: the fixed artwork is drawn once into a stored picture; 30 times a second only the live parts are
   redrawn. Nothing is drawn while the window is closed.
@@ -71,7 +80,7 @@ R in ─┘   (Mono: both get L+R)            └─► L2 ─┘               
 | Frequency | 20 Hz to 20 kHz, all four cores. |
 | Q | The resonance, made the QPAS way: the band-pass is fed back into the filters' input. At 9:00 there is no peak; to the left the peaks dip ("negative resonance"); to the right they rise (the read-out is the peak height). It never self-oscillates: with nothing coming in it is silent at any setting; a ping at 1.2 kHz rings (to 60 dB down) about 1.5 s at 2:00 and 5.6 s at full, longer at lower frequencies (about 6 times as long at 200 Hz). Up to the default the curve is the same as in 0.1.0; above it, it rises much further (0.1.1). A loud resonance is held back softly, so it stays bounded. |
 | Radiate L / R | Fully left: the pair sits on Frequency. Turning it moves the lower core down and the upper core up by the same amount, up to 2 octaves each (4 apart), finer at the start. |
-| !!¡¡ 1 / 2 | Two "wild card" inputs, our own design after the loopop review and the manual. Each has a **source** (Off, Notes, Input, Side chain; LFO 1, LFO 2, Envelope, Follower arrive in milestone 2) and an **Amount** knob. When its signal rises past about 30% of full scale (or on each note, with Notes), a 70 ms decay envelope lifts the cutoff of its two cores, up to 3 octaves times Amount, and as high as the signal rose quickly (a gate or drum hit: fully; a slow rise: barely; a note: its velocity); its two cores also get a small ping. **!!¡¡ 1 acts on the lower peaks (L1, R1), !!¡¡ 2 on the upper peaks (L2, R2).** While its signal is up, !!¡¡ 1 also drives all four cores harder (gentle accent) and !!¡¡ 2 folds them (harsher, with sidebands when its signal is audio). Feed it a trigger stream for kicks and accents, audio for rough, vocal or crushed sounds. |
+| !!¡¡ 1 / 2 | Two "wild card" inputs, our own design after the loopop review and the manual. Each has a **source** (Off, Notes, Input, Side chain, LFO 1, LFO 2, Envelope, Follower) and an **Amount** knob. LFO 1, LFO 2, Envelope and Follower go through the same threshold as audio: a square LFO or a fast envelope fires at full depth, a sine LFO mostly drives (0.2.0). When its signal rises past about 30% of full scale (or on each note, with Notes), a 70 ms decay envelope lifts the cutoff of its two cores, up to 3 octaves times Amount, and as high as the signal rose quickly (a gate or drum hit: fully; a slow rise: barely; a note: its velocity); its two cores also get a small ping. **!!¡¡ 1 acts on the lower peaks (L1, R1), !!¡¡ 2 on the upper peaks (L2, R2).** While its signal is up, !!¡¡ 1 also drives all four cores harder (gentle accent) and !!¡¡ 2 folds them (harsher, with sidebands when its signal is audio). Feed it a trigger stream for kicks and accents, audio for rough, vocal or crushed sounds. |
 | Notes ping | Every MIDI note pings all four cores (a short smooth pulse into them, as a trigger into the module's input would). **Level** sets how hard (with velocity), **Length** the pulse's length (short = bright click, long = soft thump). Higher Q rings longer. The HIT lamp flashes on each ping. |
 | Key track | The last note moves Frequency, 1 semitone per note from middle C, exactly (the review found the module's own tracking only close). Set Frequency to C4 (261.6 Hz) to play the peaks in tune. |
 | Snap, Scale, Key | Pitch Snap (Off / Semitones / Steps) and the 28-scale quantizer with a Key menu, the same as COMPLICATOR and PEDWAR, on the Frequency knob's part of the tuning. Off by default. |
@@ -82,6 +91,55 @@ R in ─┘   (Mono: both get L+R)            └─► L2 ─┘               
 | Limit | A soft limiter on the output (from PEDWAR): very linear at normal levels, rounds off towards 0 dB. On by default. |
 | Quality | Oversampling 2x / 4x (default) / 8x. Halved at 88.2 / 96 kHz and quartered at 176.4 / 192 kHz (never below 1x), so a high-rate project costs about the same as a 48 kHz one. The latency is the same at every Quality, so Logic never re-aligns the track. Changing it while playing fades out and back in (about 10 ms, no click). |
 | Zoom | Panel size 75% to 200% (saved with the project). |
+
+### Modulation (0.2.0): the module's CV inputs, built in
+
+Each of the five targets has a **source** menu and a **depth** knob (an attenuverter: -100% to +100%, 0 at 12:00), like
+the module's CV jacks with their attenuverters.
+
+| Target | At full depth |
+|---|---|
+| Level | moves the Level knob by up to its whole travel (so the VCA keeps its exponential response, as with a CV on the module) |
+| Frequency | +-4 octaves |
+| Radiate L, Radiate R | move their knob by up to its whole travel. Radiate R's menu starts with **Same as Rad L** (the default): it then takes Rad L's source, with its own depth, as the module's Radiate jacks are normalled. Set both depths the same and the pairs move together; invert one and they move against each other. |
+| Q | moves the Q knob by up to its whole travel |
+
+| Source | What it is |
+|---|---|
+| LFO 1, LFO 2 | **Rate** 0.01 to 20 Hz, or with **Sync** on a length from 8 bars to 1/32 (with dotted and triplet lengths), following Logic's tempo and locked to the bar while Logic plays (it runs on at the tempo while Logic is stopped). **Shape**: Sine, Triangle, Saw up, Saw down, Square, Random steps, Random smooth. Every shape is band-limited (two smoothers at about 160 Hz), so even a 20 Hz square has no hard edge. -1 to +1. |
+| Envelope | Started by each MIDI note, as high as its velocity: **Attack** 0.5 ms to 2 s, **Decay** 5 ms to 10 s (to 1%). 0 to 1. Needs notes (the MIDI-controlled effect). |
+| Follower | The input's level (the sound being filtered): -48 dB to 0 dB as 0 to 1. **Speed** 1 to 500 ms (how fast it falls; it rises four times as fast). |
+| Note sine | A sine at the last note's pitch (middle C until a note is played): audio-rate FM, the manual's "sine wave to FREQ1 CV" for FM plucks. Start with a small depth. |
+| Feedback | The right side's output, in the Right type, fed back: the manual's Feedback Distortion patch (choose BP or HP for the right side, and Mono if you only want to hear the left type). |
+| Side chain | Logic's side chain audio (audio-rate modulation from another track). |
+
+Note sine, Feedback and Side chain are audio: on Frequency, Radiate and Level they are worked out at the oversampled
+rate (every oversampled sample has its own cutoffs). Changing a source menu cross-fades (20 ms), the depths are smoothed
+(10 ms), and Level under modulation is smoothed once more (1 ms) so its exponential top never clicks.
+
+### Factory presets (0.2.0)
+
+In Logic's preset menu (top of the plugin window) and in the panel's Preset menu. A preset sets every control except
+**Pitch Snap, Scale, Key and Quality** (and Zoom), which stay as you set them. All except Init are **level matched**: their
+Out level is set so that, averaged over pink noise, a drum loop and a bass line (each at -18 dB RMS, no MIDI), they come
+out as loud as the dry input, within 1 dB (checked on every build). Single sounds can still differ (a band-pass preset is
+quieter on a bass line than on pink noise).
+
+| Preset | What it is |
+|---|---|
+| Init | The first-load settings. |
+| Pings | The manual's patch: a trigger stream or drums into the input; Q (from 11:00) sets the decay, Frequency the pitch. |
+| FM Plucks | The manual's Pings option: the note sine into Frequency, heavily attenuated. Best with notes. |
+| Feedback Distortion | The manual's patch: the right side (BP) back into Frequency; heard: LP, Mono. Q from "liquid metal" to "decayed rust"; Frequency depth and Radiate R for fine control. |
+| Spectral Crossfader | The manual's patch: left LP, right HP; Frequency (here also moved slowly by LFO 1) crossfades between them. Two sounds: one in each input side. |
+| Transient Resonator | The manual's patch: the input's level into Q (depth full), Q at 11:00, Frequency low, HP, Mono: resonant tails on each transient. |
+| Stereo Drift | LFO 1 spreads the left pair; Radiate R follows it inverted (Same as Rad L, -40%). |
+| Tempo Wobble | LFO 2 synced to eighth notes on Frequency. |
+| Follower Wah | The input's level opens Frequency. |
+| Random Peaks | Random steps in sixteenths on Frequency, a slow random drift on both Radiates. |
+| Note Sweep | Each MIDI note sweeps Frequency up and back (the envelope). |
+| Accents | LFO 1 (square, quarter notes) into !!¡¡ 1, the input's level into !!¡¡ 2. |
+| Resonant Pump | LFO 2 (saw down, quarter notes) lifts Q on each beat. |
 
 **Every control was fixed in 0.1.0** (43 controls: ids, order, ranges and menus, including the 19 for milestone 2), so
 automation and saved projects never break. They are listed in `check/golden/layout-0.1.0.txt`, which every build checks.
@@ -98,13 +156,16 @@ automation and saved projects never break. They are listed in `check/golden/layo
 - Radiate: both cores of a pair move away from Frequency, one down, one up, by the same amount; how far is our choice.
 - A MIDI ping goes into the cores after Level, so notes ping even with Level at 0 (a pure MIDI resonator); audio
   triggers go through Level, as on the module.
+- Modulation (0.2.0): the manual gives the CV inputs, their attenuverters and the Radiate normalling; the sources, their
+  ranges, the depth ranges and the Feedback source's routing (the right side in the Right type) are our choices. The
+  module's FREQ2 input (unattenuated) has no separate menu: the Frequency depth covers it.
 
 ## Plan
 
 1. **Milestone 1 (0.1.0)**: repo, build, installer, the real panel, the four cores, Radiate L and R, all four types,
    the Level VCA and drive, the !!¡¡ inputs (Off, Notes, Input, Side chain), MIDI pinging and key tracking, Pitch Snap /
    Scale / Key, the outputs grid, Mono, Mix, Out, Limit, Quality, the complete control list. Tested on both Macs.
-2. **Milestone 2**: built-in modulation for the module's CV inputs (two LFOs with tempo sync, a note envelope, an
+2. **Milestone 2 (0.2.0, built)**: built-in modulation for the module's CV inputs (two LFOs with tempo sync, a note envelope, an
    input follower, a sine at the played note and a feedback source for Frequency, the side chain; five targets with
    attenuverters: Level, Frequency, Radiate L, Radiate R (following L unless set), Q), the milestone 2 !!¡¡ sources,
    and factory presets (level matched with pink noise, a drum loop and a bass line; the manual's patches: Pings,
@@ -132,9 +193,18 @@ GitHub Actions builds everything; nothing is compiled on a Mac by hand. Every pu
   audio into !!¡¡ 2 changing the sound; pings (velocity, pitch, off); random automation of every control every 32
   samples and held settings with notes at 44.1 to 192 kHz (finite and bounded); cutoff sweeps at full Q; every switch
   flipped on a low sine (no clicks); Quality switching (no clicks, the same latency); silence in, silence out; aliasing
-  at each Quality; the first-load sound; **CPU, with a hard limit: 2x under 10%, 4x under 15%, 8x under 30% of one core
-  at 48 kHz** (the run's ENGINE-CPU line gives the numbers; worst case on the build machine in 0.1.0: 2x 3.6%, 4x 6.2%,
-  8x 11.4%).
+  at each Quality; the first-load sound. **Modulation (0.2.0)**: with every modulation Off, the sound sample for sample
+  the same as a **frozen copy of the 0.1.1 engine** (`engine/tests/frozen_0_1_1`, never edited; 16 runs at 44.1 to 192
+  kHz with random settings, automation, notes, mono input and the side chain: largest difference 0); the LFO's rate,
+  its sync to the bar at 132 bpm, all seven shapes band-limited at 20 Hz; the Envelope's peak, attack and decay; the
+  Follower's reading; the note sine's FM sidebands; Feedback adding harmonics and staying bounded at full depth; the
+  side chain on Level; each target moving what it should (Level opening from 0, Same as Rad L with an inverted depth,
+  Radiate R set to Off staying still, Q); the four new !!¡¡ sources firing; no clicks from a 20 Hz square on Level at
+  full depth, depths flipped every block or source menus switched while playing; audio-rate modulation at full depth
+  and full Q bounded. **Presets**: none changes Snap, Scale, Key or Quality, each bounded with loud noise and notes,
+  and each level matched within 1 dB. **CPU, with a hard limit: 2x under 10%, 4x under 15%, 8x under 30% of one core
+  at 48 kHz**, now measured with every target modulated (audio sources where they cost most) on top of the 0.1.0 worst
+  case (the run's ENGINE-CPU line gives the numbers).
 - **Plugin-layer check** (`check/`, `ModuquadCheck`): the control list against the stored 0.1.0 list, plain ids,
   saved projects (this version and every earlier one, missing controls getting defaults), the first-load sound, hosting
   like Logic (mono, stereo, mono-to-stereo, 44.1 to 192 kHz, odd block sizes, notes, bypass, a new sample rate), the
@@ -142,9 +212,14 @@ GitHub Actions builds everything; nothing is compiled on a Mac by hand. Every pu
   MIDI-controlled effect; the panel: every zoom size, the title between its ornaments at five sizes (measured, and in
   the drawn pixels), every text drawn fitting the panel and touching no other (at first load and in busy states), every
   knob value over its whole range and every menu entry fitting its place, no two controls overlapping, the milestone 2
-  controls dimmed and the rest live, the dimming rules, the stored artwork, the live update much lighter than drawing
-  the whole panel; heavy automation of every control with notes; CPU. It also draws pictures of the panel (the
-  `panel-pictures` download of each run).
+  controls live and the dimming rules (also the modulation's: a depth with its source Off, a source's knobs while
+  nothing uses it, Same as Rad L), the stored artwork, the live update much lighter than drawing the whole panel; heavy
+  automation of every control with notes; CPU; **(0.2.0)** the factory presets as Logic's preset list (the manual's four
+  among them), each setting the controls exactly as the engine's table says and never Snap, Scale, Key or Quality, Init
+  the same as the first load, the chosen preset saved with the project, the panel's Preset menu following Logic's and
+  loading what is chosen in it; a synced LFO following Logic's tempo and bar through the plugin (1 bar at 96 bpm: every
+  cycle starting on its bar line). It also draws pictures of the panel (the `panel-pictures` download of each run,
+  including modulation working and two presets).
 - **macOS build**: AU and VST3, universal binary checked with `lipo`, ad-hoc signed, Apple's `auval` (a hard gate),
   `pluginval` at strictness 5 for AU and VST3 (also a hard gate), and the package with the installer and INSTALL.txt.
 
@@ -164,6 +239,9 @@ plugin), manufacturer `Pdot`, bundle id `com.particledots.moduquad`, internal na
   limiter (band-limited tanh, used as Level's drive) and the soft-knee limiter (Limit), the MIDI note handling, strike
   and key tracking (here Notes ping), Pitch Snap / Scale / Key (`Pitch.h`, `Scales.h`, from COMPLICATOR), and the
   MIDI-controlled effect with a side chain (AU type, buses, the silent-track rule).
+- New in 0.2.0: the modulation (LFOs with tempo sync and band-limiting, Envelope, Follower, note sine, Feedback, the
+  five targets with cross-faded source menus, audio sources at the oversampled rate), the presets and their level
+  matching, the Modulation and Presets sections of the panel.
 - New: Radiate, the QPAS-style Q with negative resonance and its soft limit, the exponential Level VCA, Smile Pass, the
   !!¡¡ inputs (threshold, decay envelope, ping, drive and fold), the per-side outputs and Mono, Mix, the MIDI ping
   pulse, the triggers held back to line up with the audio, the live peaks strip, the cores diagram, the panel.

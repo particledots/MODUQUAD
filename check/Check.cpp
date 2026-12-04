@@ -10,11 +10,14 @@
 //      told is the real one.
 //   5. The panel: every zoom size; "MODUQUAD" fits between its ornaments (measured, and in the drawn pixels, at five
 //      sizes); every text it draws fits and touches no other (also every knob value over its whole range and every
-//      menu entry); no two controls overlap; the milestone 2 controls are dimmed, the rest live; controls that do
-//      nothing at the moment are dimmed; the fixed artwork is a stored picture; the live update is much lighter than
-//      drawing the whole panel.
+//      menu entry); no two controls overlap; every control is live at first load except those that do nothing at the
+//      moment, which are dimmed (also the modulation's: a depth with its source Off, a source's knobs while nothing uses
+//      it); the fixed artwork is a stored picture; the live update is much lighter than drawing the whole panel.
 //   6. Heavy random automation of every control stays finite and bounded.
 //   7. CPU of the whole plugin layer (information).
+//   8. (0.2.0) The factory presets: Logic's list, each one sets the controls as the engine's table says, never Pitch
+//      Snap, Scale, Key or Quality; the choice is saved with the project; the panel's menu follows Logic's.
+//   9. (0.2.0) A synced LFO follows Logic's tempo and bar through the plugin.
 //
 // The build workflow runs it on every push and fails if any check fails. "--snapshot <folder>" writes pictures of the
 // panel; "--write-golden" writes the 0.1.0 control list (once, for the first build).
@@ -501,29 +504,47 @@ static void testPanel()
         CHECK (outside == 0, "every control is inside the panel");
     }
 
-    // Milestone 2 controls: there, dimmed, not usable; milestone 1 controls live
+    // First load: every control that does something is live; the modulation's knobs are dimmed while their source is
+    // Off or nothing uses them (all of them, at first load); the source menus and the Preset menu are live
     {
         using namespace MqParams;
-        int m2 = 0, m2dim = 0;
-        for (const char* id : { lfo1Rate, lfo1Shape, lfo1Sync, lfo2Rate, lfo2Shape, lfo2Sync, envAttack, envDecay, followSpeed,
-                                levelModSource, levelModDepth, freqModSource, freqModDepth, radLModSource, radLModDepth,
-                                radRModSource, radRModDepth, qModSource, qModDepth, "preset" })
-        {
-            auto* c = findById (panel, id);
-            ++m2;
-            if (c != nullptr && ! c->isEnabled()) ++m2dim;
-        }
-        CHECK (m2dim == m2, "the %d milestone 2 controls are on the panel and dimmed (%d)", m2, m2dim);
-        int live = 0, m1 = 0;
+        int live = 0, n = 0;
         for (const char* id : { inputMode, level, freq, q, keyTrack, pitchSnap, pitchScale, radiateL, radiateR, bang1Source,
                                 bang1Amount, bang2Source, bang2Amount, ping, pingLevel, pingLength, outLeft, outRight, outMode,
-                                mix, outLevel, limit, quality })
+                                mix, outLevel, limit, quality, levelModSource, freqModSource, radLModSource, radRModSource,
+                                qModSource, "preset" })
         {
             auto* c = findById (panel, id);
-            ++m1;
+            ++n;
             if (c != nullptr && c->isEnabled()) ++live;
         }
-        CHECK (live == m1, "the milestone 1 controls are live at first load (%d of %d)", live, m1);
+        CHECK (live == n, "every control that does something is live at first load, the source and Preset menus too (%d of %d)", live, n);
+        int dimmed = 0, m = 0;
+        for (const char* id : { lfo1Rate, lfo1Shape, lfo1Sync, lfo2Rate, lfo2Shape, lfo2Sync, envAttack, envDecay, followSpeed,
+                                levelModDepth, freqModDepth, radLModDepth, radRModDepth, qModDepth })
+        {
+            auto* c = findById (panel, id);
+            ++m;
+            if (c != nullptr && ! c->isEnabled()) ++dimmed;
+        }
+        CHECK (dimmed == m, "first load (every source Off): the %d modulation knobs are on the panel and dimmed (%d)", m, dimmed);
+        // a source chosen lights up its depth and that source's own controls, and nothing else
+        setReal (param (proc, freqModSource), (float) mq::ModLfo2);
+        setReal (param (proc, radLModSource), (float) mq::ModEnv);
+        panel.refresh();
+        CHECK (findById (panel, freqModDepth)->isEnabled() && findById (panel, radLModDepth)->isEnabled() && ! findById (panel, levelModDepth)->isEnabled(),
+               "a target's depth is live once it has a source");
+        CHECK (findById (panel, lfo2Rate)->isEnabled() && findById (panel, lfo2Shape)->isEnabled() && findById (panel, lfo2Sync)->isEnabled()
+                   && ! findById (panel, lfo1Rate)->isEnabled() && findById (panel, envDecay)->isEnabled() && ! findById (panel, followSpeed)->isEnabled(),
+               "a source's controls are live while something uses it (LFO 2, Envelope), dimmed otherwise (LFO 1, Follower)");
+        CHECK (findById (panel, radRModDepth)->isEnabled(), "Radiate R's \"Same as Rad L\" follows Rad L's source: its depth is live");
+        setReal (param (proc, radRModSource), 1.0f);                // Off
+        setReal (param (proc, bang1Source), (float) mq::BangFollow);
+        panel.refresh();
+        CHECK (! findById (panel, radRModDepth)->isEnabled() && findById (panel, followSpeed)->isEnabled() && findById (panel, bang1Amount)->isEnabled(),
+               "Radiate R set to Off dims its depth; the follower as a !!¡¡ source lights its Speed and the !!¡¡ knob");
+        for (const char* id : { freqModSource, radLModSource, radRModSource }) setReal (param (proc, id), param (proc, id)->convertFrom0to1 (param (proc, id)->getDefaultValue()));
+        setReal (param (proc, bang1Source), (float) mq::BangNotes);
         CHECK (findById (panel, pitchKey) != nullptr && ! findById (panel, pitchKey)->isEnabled(), "Key is dimmed while Scale is Off");
 
         // Controls that do nothing at the moment are dimmed
@@ -537,7 +558,8 @@ static void testPanel()
         CHECK (! findById (panel, pingLevel)->isEnabled() && ! findById (panel, pingLength)->isEnabled(), "Ping off dims Ping level and length");
         CHECK (findById (panel, pitchKey)->isEnabled(), "a scale lights up Key");
         CHECK (! findById (panel, outMode)->isEnabled() && findById (panel, outRight)->isEnabled(), "Left SP: Mono is dimmed (and the Right row is live)");
-        CHECK (! findById (panel, bang1Amount)->isEnabled() && ! findById (panel, bang2Amount)->isEnabled(), "!!¡¡ Off or a milestone 2 source: its knob is dimmed");
+        CHECK (! findById (panel, bang1Amount)->isEnabled() && findById (panel, bang2Amount)->isEnabled() && findById (panel, MqParams::lfo1Rate)->isEnabled(),
+               "!!¡¡ Off: its knob is dimmed; !!¡¡ from LFO 1: its knob and LFO 1's controls are live");
         setReal (param (proc, outLeft), (float) mq::TypeBP);
         panel.refresh();
         CHECK (findById (panel, outMode)->isEnabled() && ! findById (panel, outRight)->isEnabled(), "Mono with Left BP: the Right row is dimmed");
@@ -552,12 +574,15 @@ static void testPanel()
         float widest = 0.0f;
         for (const auto& k : ModuquadPanel::knobInfo())
         {
-            if (k.m2) continue;
             auto* p = param (proc, k.id);
-            for (int i = 0; i <= 200; ++i)
+            juce::StringArray texts;
+            for (int i = 0; i <= 200; ++i) texts.add (p->getText ((float) i / 200.0f, 100));
+            const juce::String id (k.id);
+            if (id == MqParams::lfo1Rate || id == MqParams::lfo2Rate)            // a synced LFO shows its length
+                for (const char* d : mq::kDivisionNames) texts.add (juce::String (d).toUpperCase());
+            for (const auto& t : texts)
             {
-                const auto t = p->getText ((float) i / 200.0f, 100);
-                const float tw2 = textWidth (t, k.r > 20.0f ? 10.5f : 9.5f);
+                const float tw2 = textWidth (t, k.r > 20.0f ? 10.5f : (k.bipolar ? 9.0f : 9.5f));
                 widest = std::max (widest, tw2 / k.room);
                 if (tw2 > k.room && ++tooWide < 5) std::printf ("  %s: \"%s\" is %.1f wide, room %.0f\n", k.id, t.toRawUTF8(), tw2, k.room);
             }
@@ -604,6 +629,18 @@ static void testPanel()
         setReal (param (r.proc, outMode), 1.0f);
         r.run (0.2, noiseIn (2, 0.5f));
         checkTexts (r.proc, "Radiate full, lowest frequency, full Q, Mono");
+        // every modulation working, synced LFOs, the longest texts
+        setReal (param (r.proc, lfo1Sync), 1.0f);
+        setReal (param (r.proc, lfo1Rate), 0.84f);                  // 1/16 TRIP
+        setReal (param (r.proc, envAttack), 1.0f);
+        setReal (param (r.proc, envDecay), 1.0f);
+        setReal (param (r.proc, followSpeed), 0.0f);
+        for (int t = 0; t < 5; ++t) { setReal (param (r.proc, modSourceIds[t]), (float) (t + 1)); setReal (param (r.proc, modDepthIds[t]), t % 2 ? -1.0f : 1.0f); }
+        setReal (param (r.proc, bang2Source), (float) mq::BangFollow);
+        r.proc.setCurrentProgram (3);                               // the longest preset name
+        for (int t = 0; t < 5; ++t) setReal (param (r.proc, modSourceIds[t]), (float) (t + 1));
+        r.run (0.3, noiseIn (2, 0.5f), 512, [] (long s, juce::MidiBuffer& m, int) { if (s == 0) m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 127), 0); });
+        checkTexts (r.proc, "every modulation working, LFO 1 synced, the longest preset name");
     }
 
     // Zoom menu
@@ -611,6 +648,127 @@ static void testPanel()
     CHECK (zoom.getNumItems() == 5 && zoom.shownText() == "ZOOM 100%", "Zoom menu: %d entries, shows %s", zoom.getNumItems(), zoom.shownText().toRawUTF8());
     zoom.setSelectedId (4, juce::sendNotificationSync);
     CHECK (proc.getZoom() == 3 && ed->getWidth() == juce::roundToInt (panelW * 1.5f), "choosing Zoom 150%% resizes the window (%d)", ed->getWidth());
+}
+
+// ------------------------------------------------------------------------------------------------ 8. presets, 9. tempo
+
+static void testPresets()
+{
+    using namespace MqParams;
+    Proc proc;
+    CHECK (proc.getNumPrograms() == mq::presets::kNumPresets && proc.getProgramName (0) == "Init" && proc.getProgramName (5) == "Transient Resonator",
+           "Logic's preset list: %d presets (%s, .., %s)", proc.getNumPrograms(), proc.getProgramName (0).toRawUTF8(), proc.getProgramName (12).toRawUTF8());
+    for (const char* name : { "Pings", "Feedback Distortion", "Spectral Crossfader", "Transient Resonator" })
+    {
+        bool found = false;
+        for (int i = 0; i < proc.getNumPrograms(); ++i) found = found || proc.getProgramName (i) == name;
+        CHECK (found, "the manual's patch \"%s\" is a preset", name);
+    }
+    // Pitch Snap, Scale, Key and Quality set by hand stay through every preset; every other control is as the table says
+    setReal (param (proc, pitchSnap), 2.0f);
+    setReal (param (proc, pitchScale), 19.0f);
+    setReal (param (proc, pitchKey), 4.0f);
+    setReal (param (proc, quality), 0.0f);
+    int kept = 0, exact = 0;
+    for (int i = 0; i < proc.getNumPrograms(); ++i)
+    {
+        const mq::Params before = proc.readParams();
+        proc.setCurrentProgram (i);
+        const mq::Params now = proc.readParams();
+        const mq::Params want = mq::presets::presetParams (i, before);
+        if (now.snap == 2 && now.scale == 19 && now.key == 4 && now.quality == 0) ++kept;
+        bool same = std::fabs (now.level - want.level) < 1e-5f && std::fabs (now.freq - want.freq) < 1e-5f && std::fabs (now.q - want.q) < 1e-5f
+                 && std::fabs (now.radiateL - want.radiateL) < 1e-5f && std::fabs (now.radiateR - want.radiateR) < 1e-5f
+                 && now.outLeft == want.outLeft && now.outRight == want.outRight && now.outMode == want.outMode && now.inputMode == want.inputMode
+                 && std::fabs (now.outDb - want.outDb) < 1e-4f && now.bangSource[0] == want.bangSource[0] && now.bangSource[1] == want.bangSource[1]
+                 && std::fabs (now.envDecay - want.envDecay) < 1e-5f && std::fabs (now.followSpeed - want.followSpeed) < 1e-5f;
+        for (int k = 0; k < 2; ++k)
+            same = same && now.lfoShape[k] == want.lfoShape[k] && now.lfoSync[k] == want.lfoSync[k] && std::fabs (now.lfoRate[k] - want.lfoRate[k]) < 1e-5f;
+        for (int t = 0; t < 5; ++t)
+            same = same && now.modSource[t] == want.modSource[t] && std::fabs (now.modDepth[t] - want.modDepth[t]) < 1e-5f;
+        if (same) ++exact; else std::printf ("  preset %d (%s) differs from the table\n", i, proc.getProgramName (i).toRawUTF8());
+        CHECK (proc.getCurrentProgram() == i, "preset %d is the current one", i);
+    }
+    CHECK (kept == proc.getNumPrograms(), "no preset changes Pitch Snap, Scale, Key or Quality (%d of %d)", kept, proc.getNumPrograms());
+    CHECK (exact == proc.getNumPrograms(), "every preset sets the controls as the engine's table says (%d of %d)", exact, proc.getNumPrograms());
+    // the preset chosen is saved with the project
+    proc.setCurrentProgram (7);
+    juce::MemoryBlock block;
+    proc.getStateInformation (block);
+    Proc b;
+    b.setStateInformation (block.getData(), (int) block.getSize());
+    compareAll (proc, b, "project with a preset");
+    CHECK (b.getCurrentProgram() == 7, "the preset chosen comes back with the project (%d)", b.getCurrentProgram());
+    // the panel's Preset menu: lists them all, follows Logic's choice, and choosing in it loads the preset
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto& panel = dynamic_cast<ModuquadAudioProcessorEditor&> (*ed).getPanel();
+        auto* menu = dynamic_cast<MqMenu*> (findById (panel, "preset"));
+        CHECK (menu != nullptr && menu->getNumItems() == mq::presets::kNumPresets && menu->shownText() == "WOBBLE",
+               "the panel's Preset menu: %d entries, shows %s", menu != nullptr ? menu->getNumItems() : 0, menu != nullptr ? menu->shownText().toRawUTF8() : "-");
+        proc.setCurrentProgram (5);
+        panel.refresh();
+        CHECK (menu->shownText() == "TRANS RES", "a preset chosen in Logic shows on the panel (%s)", menu->shownText().toRawUTF8());
+        menu->setSelectedId (2, juce::sendNotificationSync);
+        CHECK (proc.getCurrentProgram() == 1 && std::fabs (realValue (param (proc, q)) - mq::presets::presetParams (1, proc.readParams()).q) < 1e-5f,
+               "choosing Pings on the panel loads it");
+    }
+    // first-load sound is the same as Init's
+    {
+        Proc a;
+        a.setCurrentProgram (0);
+        Proc d;
+        compareAll (d, a, "Init against the first load");
+    }
+}
+
+// Logic's play head, for the synced LFOs
+struct PlayHead : public juce::AudioPlayHead
+{
+    double bpm = 120.0, ppq = 0.0;
+    bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setBpm (bpm);
+        p.setPpqPosition (ppq);
+        p.setIsPlaying (playing);
+        return p;
+    }
+};
+
+static void testTempo()
+{
+    using namespace MqParams;
+    Runner r (48000.0);
+    PlayHead ph;
+    ph.bpm = 96.0;
+    ph.ppq = 3.25;
+    r.proc.setPlayHead (&ph);
+    setReal (param (r.proc, lfo1Sync), 1.0f);
+    setReal (param (r.proc, lfo1Shape), (float) mq::ShapeSawUp);
+    setReal (param (r.proc, lfo1Rate), mq::presets::divisionKnob (3));    // 1 bar
+    setReal (param (r.proc, freqModSource), (float) mq::ModLfo1);
+    std::vector<float> v;
+    std::vector<double> at;
+    r.run (8.0, noiseIn (3, 0.2f), 480, {}, false, [&] (long pos)
+    {
+        ph.ppq = 3.25 + (double) pos / 48000.0 * ph.bpm / 60.0;
+        if (pos > 0) { v.push_back (r.proc.getEngine().sourceNow (mq::ModLfo1)); at.push_back (ph.ppq); }
+    });
+    int falls = 0;
+    double worst = 0.0;
+    double lastFall = -10.0;
+    for (size_t i = 1; i < v.size(); ++i)
+        if (v[i] < v[i - 1] - 0.3f)
+        {
+            worst = std::max (worst, std::fabs (at[i] / 4.0 - std::round (at[i] / 4.0)) * 4.0);
+            if (at[i] - lastFall > 1.0) ++falls;                        // a fall takes a few ms: count it once
+            lastFall = at[i];
+        }
+    CHECK (falls == 4 && worst < 0.1, "LFO 1 synced to 1 bar at 96 bpm in Logic, beats 3.25 to 16.05: %d cycles (bar lines 4, 8, 12, 16), each starting on its bar line (worst %.3f beats off)", falls, worst);
+    std::printf ("tempo: LFO synced to 1 bar at 96 bpm: %d cycles in 8 s, worst %.3f beats off the bar line\n", falls, worst);
+    r.proc.setPlayHead (nullptr);
 }
 
 // ------------------------------------------------------------------------------------------------ drawing cost
@@ -738,6 +896,30 @@ static void writeSnapshots (const juce::File& dir)
         r.run (0.2, noiseIn (9, 0.3f));
         shoot (r.proc, "panel-mono-bp-100.png");
     }
+    {
+        // 0.2.0: modulation working (LFO 1 on Frequency, the envelope on Radiate L, Same as Rad L inverted, the follower
+        // on Q, a note), and two presets
+        Runner r (48000.0);
+        setReal (param (r.proc, freqModSource), (float) mq::ModLfo1);
+        setReal (param (r.proc, freqModDepth), 0.4f);
+        setReal (param (r.proc, lfo1Rate), 0.62f);
+        setReal (param (r.proc, radLModSource), (float) mq::ModEnv);
+        setReal (param (r.proc, radLModDepth), 0.6f);
+        setReal (param (r.proc, radRModDepth), -0.6f);
+        setReal (param (r.proc, qModSource), (float) mq::ModFollow);
+        setReal (param (r.proc, qModDepth), 0.5f);
+        setReal (param (r.proc, lfo2Sync), 1.0f);
+        setReal (param (r.proc, bang2Source), (float) mq::BangLfo2);
+        r.run (0.6, noiseIn (8, 0.4f), 512, [] (long s, juce::MidiBuffer& m, int len) { if (s >= 24000 && s < 24000 + len) m.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 120), 0); });
+        shoot (r.proc, "panel-modulation-100.png");
+    }
+    for (int i : { 3, 5 })
+    {
+        Runner r (48000.0);
+        r.proc.setCurrentProgram (i);
+        r.run (1.0, noiseIn (8, 0.3f));
+        shoot (r.proc, i == 3 ? "panel-preset-feedback-distortion-100.png" : "panel-preset-transient-resonator-100.png");
+    }
 }
 
 int main (int argc, char** argv)
@@ -797,6 +979,8 @@ int main (int argc, char** argv)
     testPanel();
     testDrawingCost();
     testAutomation();
+    testPresets();
+    testTempo();
     testCpu();
 
     std::printf ("plugin checks: %d checks, %d failed\n", checks, failures);

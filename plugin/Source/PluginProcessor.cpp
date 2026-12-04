@@ -24,8 +24,8 @@ ModuquadAudioProcessor::ModuquadAudioProcessor()
 {
     int i = 0;
     for (auto* base : getParameters())
-        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
-            if (i < MqParams::kNumControls) p[i++] = apvts.getRawParameterValue (prm->paramID);
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (base))
+            if (i < MqParams::kNumControls) { prm[i] = rp; p[i++] = apvts.getRawParameterValue (rp->paramID); }
     jassert (i == MqParams::kNumControls);
     // So the panel shows the right frequencies even before Logic starts the audio (Logic prepares it again anyway).
     engine.setParams (readParams());
@@ -53,6 +53,39 @@ mq::Params ModuquadAudioProcessor::readParams() const
         P.modDepth[t] = v (sMod0Depth + 2 * t);
     }
     return P;
+}
+
+void ModuquadAudioProcessor::writeParams (const mq::Params& P)
+{
+    auto set = [this] (int s, float real)
+    {
+        auto* r = prm[s];
+        const float v = r->convertTo0to1 (real);
+        if (std::fabs (r->getValue() - v) > 1.0e-7f) r->setValueNotifyingHost (v);
+    };
+    set (sInputMode, (float) P.inputMode); set (sLevel, P.level); set (sFreq, P.freq); set (sQ, P.q); set (sKeyTrack, P.keyTrack ? 1.0f : 0.0f);
+    // (Pitch Snap, Scale, Key: never set by a preset)
+    set (sRadL, P.radiateL); set (sRadR, P.radiateR);
+    set (sB1Src, (float) P.bangSource[0]); set (sB1Amt, P.bangAmount[0]); set (sB2Src, (float) P.bangSource[1]); set (sB2Amt, P.bangAmount[1]);
+    set (sPing, P.ping ? 1.0f : 0.0f); set (sPingLevel, P.pingLevel); set (sPingLength, P.pingLength);
+    set (sOutLeft, (float) P.outLeft); set (sOutRight, (float) P.outRight); set (sOutMode, (float) P.outMode); set (sMix, P.mix);
+    set (sOutLevel, P.outDb); set (sLimit, P.limit ? 1.0f : 0.0f);
+    // (Quality: never set by a preset)
+    set (sLfo1Rate, P.lfoRate[0]); set (sLfo1Shape, (float) P.lfoShape[0]); set (sLfo1Sync, P.lfoSync[0] ? 1.0f : 0.0f);
+    set (sLfo2Rate, P.lfoRate[1]); set (sLfo2Shape, (float) P.lfoShape[1]); set (sLfo2Sync, P.lfoSync[1] ? 1.0f : 0.0f);
+    set (sEnvA, P.envAttack); set (sEnvD, P.envDecay); set (sFollow, P.followSpeed);
+    for (int t = 0; t < mq::kNumModTargets; ++t)
+    {
+        set (sMod0Src + 2 * t, (float) P.modSource[t]);
+        set (sMod0Depth + 2 * t, P.modDepth[t]);
+    }
+}
+
+void ModuquadAudioProcessor::setCurrentProgram (int index)
+{
+    index = juce::jlimit (0, mq::presets::kNumPresets - 1, index);
+    writeParams (mq::presets::presetParams (index, readParams()));
+    currentPreset = index;
 }
 
 void ModuquadAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -90,6 +123,19 @@ void ModuquadAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
 {
     juce::ScopedNoDenormals noDenormals;
     engine.setParams (readParams());
+    // Logic's tempo and song position, for the synced LFOs (120 bpm, free-running, if Logic does not say)
+    {
+        double bpm = 120.0, ppq = -1.0;
+        bool playing = false;
+        if (auto* ph = getPlayHead())
+            if (const auto pos = ph->getPosition())
+            {
+                bpm = pos->getBpm().orFallback (120.0);
+                playing = pos->getIsPlaying();
+                if (const auto q = pos->getPpqPosition()) ppq = *q;
+            }
+        engine.setTransport (bpm, playing, ppq);
+    }
 
     const int n = buffer.getNumSamples();
     auto out = getBusBuffer (buffer, false, 0);
@@ -148,7 +194,7 @@ void ModuquadAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("zoom", zoom.load(), nullptr);
-    state.setProperty ("preset", 0, nullptr);          // the Preset menu's entry (milestone 2; 0 = Init)
+    state.setProperty ("preset", currentPreset.load(), nullptr);   // the Preset menu's entry (0 = Init)
     if (auto xml = state.createXml())
     {
         xml->setAttribute ("pluginVersion", JucePlugin_VersionString);
@@ -164,6 +210,7 @@ void ModuquadAudioProcessor::setStateInformation (const void* data, int sizeInBy
             const auto tree = juce::ValueTree::fromXml (*xml);
             apvts.replaceState (tree);
             if (tree.hasProperty ("zoom")) setZoom ((int) tree["zoom"]);
+            currentPreset = tree.hasProperty ("preset") ? juce::jlimit (0, mq::presets::kNumPresets - 1, (int) tree["preset"]) : 0;
         }
 }
 

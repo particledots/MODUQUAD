@@ -2,13 +2,17 @@
 // any check fails. Every measurement is made on the sound the engine produces.
 
 #include <moduquad/Engine.h>
+#include <moduquad/Presets.h>
+#include "frozen_0_1_1/Engine.h"
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <random>
+#include <string>
 #include <vector>
 
 using namespace mq;
@@ -138,6 +142,20 @@ static double ringHz (const std::vector<float>& v, size_t a, size_t b, double sr
     return count > 0 ? sr * count / (last - first) : 0.0;
 }
 static double cents (double a, double b) { return 1200.0 * std::log2 (a / b); }
+// The largest sudden change of slope (second difference): a click shows as one, a smooth movement does not.
+static double maxJerk (const std::vector<float>& v, size_t from = 2)
+{
+    double m = 0.0;
+    for (size_t i = std::max<size_t> (2, from); i < v.size(); ++i) m = std::max (m, (double) std::fabs (v[i] - 2.0f * v[i - 1] + v[i - 2]));
+    return m;
+}
+// How fast the sound changes at its sharpest, as the frequency of a sine of the same peak level that would change as
+// fast (Hz). A click reads as several kHz; a smooth, band-limited movement as a few hundred Hz at most.
+static double sharpestHz (const std::vector<float>& v, double sr, size_t from = 2)
+{
+    const double pk = peak (v, from);
+    return pk > 0.0 ? sr / (2.0 * kPi) * std::sqrt (maxJerk (v, from) / pk) : 0.0;
+}
 static double maxStep (const std::vector<float>& v, size_t from = 1)
 {
     double m = 0.0;
@@ -687,6 +705,9 @@ static void testStability()
                  q.ping = u (g) > 0.3f; q.pingLevel = u (g); q.pingLength = u (g);
                  q.outLeft = menu (g) % 4; q.outRight = menu (g) % 4; q.outMode = menu (g) % 2;
                  q.mix = u (g); q.outDb = -60.0f + 72.0f * u (g); q.limit = u (g) > 0.5f; q.quality = menu (g) % 3;
+                 for (int k = 0; k < 2; ++k) { q.lfoRate[k] = u (g); q.lfoShape[k] = menu (g) % kNumShapes; q.lfoSync[k] = u (g) > 0.5f; }
+                 q.envAttack = u (g); q.envDecay = u (g); q.followSpeed = u (g);
+                 for (int t = 0; t < kNumModTargets; ++t) { q.modSource[t] = (int) (u (g) * 8.99f) % (t == TargetRadR ? 9 : 8); q.modDepth[t] = 2.0f * u (g) - 1.0f; }
                  e->setParams (q);
                  if (++n % 7 == 0) e->noteOn (20 + menu (g) * 12, u (g));
                  if (n % 11 == 0) e->noteOff (20 + menu (g) * 12);
@@ -722,6 +743,12 @@ static void testStability()
             if (d8 (g) == 0) p.outLeft = (int) (u (g) * 3.99f);  if (d8 (g) == 0) p.outRight = (int) (u (g) * 3.99f);
             if (d8 (g) == 0) p.outMode = u (g) > 0.5f;      if (d8 (g) == 0) p.mix = u (g);       if (d8 (g) == 0) p.outDb = -60.0f + 72.0f * u (g);
             if (d8 (g) == 0) p.limit = u (g) > 0.5f;        if (d8 (g) == 0) p.quality = (int) (u (g) * 2.99f);
+            for (int t = 0; t < kNumModTargets; ++t)
+            {
+                if (d8 (g) == 0) p.modSource[t] = (int) (u (g) * 7.99f);
+                if (d8 (g) == 0) p.modDepth[t] = 2.0f * u (g) - 1.0f;
+            }
+            if (d8 (g) == 0) p.lfoRate[0] = u (g);          if (d8 (g) == 0) p.lfoShape[1] = (int) (u (g) * 6.99f);
             e->setParams (p);
             if (blk % 3 == 0) e->noteOn (30 + blk % 60, 0.7f);
             if (blk % 5 == 0) e->noteOff (30 + blk % 60);
@@ -857,13 +884,20 @@ static void testCpu()
     double pcts[3] = {};
     for (int q = 0; q < 3; ++q)
     {
-        // Worst case: both !!¡¡ fed with audio (drive and fold active), limiter on, stereo noise, Level driving
+        // Worst case: both !!¡¡ fed with audio (drive and fold active), limiter on, stereo noise, Level driving; and
+        // (0.2.0) every target modulated, by the audio sources where they cost most (worked out at the oversampled rate)
         Params p;
         p.quality = q;
         p.bangSource[0] = BangInput; p.bangSource[1] = BangInput;
         p.bangAmount[0] = p.bangAmount[1] = 0.8f;
         p.level = 0.9f;
         p.q = 0.7f;
+        p.modSource[TargetLevel] = ModNoteSine; p.modDepth[TargetLevel] = 0.1f;
+        p.modSource[TargetFreq] = ModFeedback;  p.modDepth[TargetFreq] = 0.3f;
+        p.modSource[TargetRadL] = ModSide;      p.modDepth[TargetRadL] = 0.3f;
+        p.modSource[TargetRadR] = 1 + ModLfo1;  p.modDepth[TargetRadR] = 0.5f;
+        p.modSource[TargetQ] = ModFollow;       p.modDepth[TargetQ] = 0.3f;
+        p.lfoShape[1] = ShapeRandomSmooth;
         auto e = make (p, sr);
         Out warm;
         run (*e, sr, 0.5, noise (1, 0.5f), warm, 512);
@@ -878,14 +912,582 @@ static void testCpu()
         for (int k = 0; k < blocks; ++k) e->process (il.data(), ir.data(), nullptr, nullptr, ol.data(), orr.data(), block);
         pcts[q] = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / seconds * 100.0;
     }
-    std::printf ("CPU: worst case (both !!¡¡ on audio, drive, fold, limiter, stereo), %% of one core at 48 kHz: 2x %.2f, 4x %.2f, 8x %.2f\n",
+    std::printf ("CPU: worst case (both !!¡¡ on audio, drive, fold, limiter, stereo, every target modulated), %% of one core at 48 kHz: 2x %.2f, 4x %.2f, 8x %.2f\n",
                  pcts[0], pcts[1], pcts[2]);
     CHECK (pcts[0] < 10.0 && pcts[1] < 15.0 && pcts[2] < 30.0, "CPU limits (2x under 10%%, 4x under 15%%, 8x under 30%%): %.2f, %.2f, %.2f",
            pcts[0], pcts[1], pcts[2]);
 }
 
-int main()
+
+// ------------------------------------------------------------------------------------------------ 8. modulation (0.2.0)
+
+// A frozen copy of the 0.1.1 engine gets the same settings, notes and audio: with every modulation Off, the sound is
+// the same, sample for sample.
+static mq011::Params toFrozen (const Params& p)
 {
+    mq011::Params f;
+    f.inputMode = p.inputMode; f.level = p.level; f.freq = p.freq; f.q = p.q; f.keyTrack = p.keyTrack;
+    f.snap = p.snap; f.scale = p.scale; f.key = p.key; f.radiateL = p.radiateL; f.radiateR = p.radiateR;
+    for (int b = 0; b < 2; ++b) { f.bangSource[b] = p.bangSource[b]; f.bangAmount[b] = p.bangAmount[b]; }
+    f.ping = p.ping; f.pingLevel = p.pingLevel; f.pingLength = p.pingLength;
+    f.outLeft = p.outLeft; f.outRight = p.outRight; f.outMode = p.outMode; f.mix = p.mix; f.outDb = p.outDb;
+    f.limit = p.limit; f.quality = p.quality;
+    for (int k = 0; k < 2; ++k) { f.lfoRate[k] = p.lfoRate[k]; f.lfoShape[k] = p.lfoShape[k]; f.lfoSync[k] = p.lfoSync[k]; }
+    f.envAttack = p.envAttack; f.envDecay = p.envDecay; f.followSpeed = p.followSpeed;
+    for (int t = 0; t < kNumModTargets; ++t) { f.modSource[t] = p.modSource[t]; f.modDepth[t] = p.modDepth[t]; }
+    return f;
+}
+
+static void testFrozen()
+{
+    double worst = 0.0;
+    long samples = 0;
+    int runs = 0;
+    for (double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (int variant = 0; variant < 4; ++variant)
+        {
+            std::mt19937 g (500u + (unsigned) sr + (unsigned) variant * 7u);
+            std::uniform_real_distribution<float> u (0.0f, 1.0f);
+            auto randomOff = [&] ()
+            {
+                Params q;
+                if (variant == 0) return q;                                   // the defaults
+                q.inputMode = u (g) > 0.5f; q.level = u (g); q.freq = u (g); q.q = u (g); q.keyTrack = u (g) > 0.5f;
+                q.snap = (int) (u (g) * 2.99f); q.scale = (int) (u (g) * 28.99f); q.key = (int) (u (g) * 11.99f);
+                q.radiateL = u (g); q.radiateR = u (g);
+                for (int b = 0; b < 2; ++b) { q.bangSource[b] = (int) (u (g) * 3.99f); q.bangAmount[b] = u (g); }  // Off .. Side chain
+                q.ping = u (g) > 0.3f; q.pingLevel = u (g); q.pingLength = u (g);
+                q.outLeft = (int) (u (g) * 3.99f); q.outRight = (int) (u (g) * 3.99f); q.outMode = u (g) > 0.5f;
+                q.mix = u (g); q.outDb = -60.0f + 72.0f * u (g); q.limit = u (g) > 0.4f; q.quality = (int) (u (g) * 2.99f);
+                // the modulation knobs anywhere, every source Off (Radiate R: "Off" and "Same as Rad L", which follows Off)
+                for (int k = 0; k < 2; ++k) { q.lfoRate[k] = u (g); q.lfoShape[k] = (int) (u (g) * 6.99f); q.lfoSync[k] = u (g) > 0.5f; }
+                q.envAttack = u (g); q.envDecay = u (g); q.followSpeed = u (g);
+                for (int t = 0; t < kNumModTargets; ++t) { q.modSource[t] = ModOff; q.modDepth[t] = 2.0f * u (g) - 1.0f; }
+                q.modSource[TargetRadR] = u (g) > 0.5f ? RadRSameAsL : 1;
+                return q;
+            };
+            Params p = randomOff();
+            Engine now;
+            mq011::Engine old;
+            now.setParams (p); old.setParams (toFrozen (p));
+            now.prepare (sr, 4096); old.prepare (sr, 4096);
+            auto in = noise (40u + (unsigned) variant, 0.5f);
+            auto side = noise (90u + (unsigned) variant, 0.4f);
+            std::vector<float> il (4096), ir (4096), sl (4096), srr (4096), al (4096), ar (4096), bl (4096), br (4096);
+            const long total = (long) (2.5 * sr);
+            long done = 0;
+            int blk = 0;
+            while (done < total)
+            {
+                const int n = (int) std::min<long> (variant == 3 ? 1 + (int) (u (g) * 700.0f) : 512, total - done);
+                for (int i = 0; i < n; ++i)
+                {
+                    float a, b, c, d;
+                    in (done + i, a, b); side (done + i, c, d);
+                    const bool silentTrack = variant == 2 && done > (long) (0.3 * sr);   // the side chain takes over
+                    il[(size_t) i] = silentTrack ? 0.0f : a; ir[(size_t) i] = silentTrack ? 0.0f : b;
+                    if ((done + i) % 9000 < 40) il[(size_t) i] = ir[(size_t) i] = 0.9f;  // sharp hits for !!¡¡
+                    sl[(size_t) i] = c; srr[(size_t) i] = d;
+                }
+                if (blk % 3 == 0) { const int note = 30 + (int) (u (g) * 60.0f); const float v = u (g); now.noteOn (note, v); old.noteOn (note, v); }
+                if (blk % 5 == 1) { const int note = 30 + (int) (u (g) * 60.0f); now.noteOff (note); old.noteOff (note); }
+                if (variant >= 1 && blk % 4 == 0) { p = randomOff(); now.setParams (p); old.setParams (toFrozen (p)); }
+                now.setTransport (100.0 + 40.0 * u (g), u (g) > 0.5f, (double) done / sr * 2.0);
+                const bool mono = variant == 1 && blk % 2 == 0;
+                now.process (il.data(), mono ? nullptr : ir.data(), variant >= 2 ? sl.data() : nullptr, variant >= 2 ? srr.data() : nullptr, al.data(), ar.data(), n);
+                old.process (il.data(), mono ? nullptr : ir.data(), variant >= 2 ? sl.data() : nullptr, variant >= 2 ? srr.data() : nullptr, bl.data(), br.data(), n);
+                for (int i = 0; i < n; ++i)
+                    worst = std::max (worst, (double) std::max (std::fabs (al[(size_t) i] - bl[(size_t) i]), std::fabs (ar[(size_t) i] - br[(size_t) i])));
+                done += n;
+                samples += n;
+                ++blk;
+            }
+            ++runs;
+        }
+    CHECK (worst == 0.0, "every modulation Off: the same sound as the frozen 0.1.1 engine, sample for sample (%d runs, %ld samples; largest difference %.3g)",
+           runs, samples, worst);
+    std::printf ("modulation Off against the frozen 0.1.1 engine: %d runs, %ld samples, largest difference %.3g\n", runs, samples, worst);
+}
+
+// Runs an engine in short blocks (so the panel values can be read often), calling probe after each.
+static void stepRun (Engine& e, double sr, double seconds, const Src& src, int block, const std::function<void (long)>& probe,
+                     const std::function<void (long)>& before = {})
+{
+    Out o;
+    long t = 0;
+    run (e, sr, seconds, src, o, block, [&] (long pos) { if (pos > 0) probe (pos); if (before) before (pos); t = pos; });
+}
+
+static void testModSources()
+{
+    const double sr = 48000.0;
+    // LFO rate (free): LFO 1 sine on Frequency; the cutoff swings at the rate the knob says
+    {
+        Params p = plain();
+        p.keyTrack = false;
+        p.freq = freqKnobFor (1000.0f);
+        p.lfoRate[0] = 0.5f;                                       // lfoHz = 0.447 Hz
+        p.modSource[TargetFreq] = ModLfo1;
+        p.modDepth[TargetFreq] = 0.25f;                            // +-1 octave
+        auto e = make (p, sr);
+        std::vector<double> oct;
+        stepRun (*e, sr, 12.0, silence(), 64, [&] (long) { oct.push_back (std::log2 (e->coreHz (L1) / 1000.0)); });
+        int ups = 0; long first = -1, last = -1;
+        for (size_t i = 1; i < oct.size(); ++i)
+            if (oct[i - 1] < 0.0 && oct[i] >= 0.0) { if (first < 0) first = (long) i; else ++ups; last = (long) i; }
+        const double hz = ups > 0 ? (double) ups / ((double) (last - first) * 64.0 / sr) : 0.0;
+        double mx = -9.0, mn = 9.0;
+        for (double v : oct) { mx = std::max (mx, v); mn = std::min (mn, v); }
+        CHECK (std::fabs (hz / lfoHz (0.5f) - 1.0) < 0.01, "LFO 1 free: %.4f Hz (knob says %.4f)", hz, lfoHz (0.5f));
+        CHECK (std::fabs (mx - 1.0) < 0.03 && std::fabs (mn + 1.0) < 0.03, "Frequency depth 25%%: +-1 octave (%.3f .. %.3f)", mn, mx);
+        std::printf ("LFO free: %.4f Hz (knob %.4f), Frequency moved %.3f .. %.3f octaves\n", hz, lfoHz (0.5f), mn, mx);
+    }
+    // LFO sync: quarter notes at 132 bpm while Logic plays, locked to the song position (a cycle starts on each beat)
+    {
+        Params p = plain();
+        p.lfoSync[0] = true;
+        p.lfoShape[0] = ShapeSawUp;
+        p.lfoRate[0] = presets::divisionKnob (7);                  // 1/4
+        p.modSource[TargetQ] = ModLfo1;
+        auto e = make (p, sr);
+        const double bpm = 132.0, startPpq = 7.5;                  // starts half-way through a beat
+        long pos = 0;
+        std::vector<float> v;
+        Out o;
+        run (*e, sr, 3.0, silence(), o, 64, [&] (long at) { pos = at; e->setTransport (bpm, true, startPpq + (double) at / sr * bpm / 60.0); if (at > 0) v.push_back (e->sourceNow (ModLfo1)); });
+        // the saw's falls (cycle starts) land on whole beats
+        double worstBeat = 0.0;
+        int falls = 0;
+        for (size_t i = 1; i < v.size(); ++i)
+            if (v[i] < v[i - 1] - 0.3f)
+            {
+                const double ppq = startPpq + (double) (i * 64) / sr * bpm / 60.0;
+                worstBeat = std::max (worstBeat, std::fabs (ppq - std::round (ppq)));
+                ++falls;
+            }
+        CHECK (falls >= 5 && worstBeat < 0.03, "LFO synced to 1/4 at 132 bpm: %d cycles, each starting on a beat (worst %.3f beats off)", falls, worstBeat);
+        CHECK (std::fabs (v[2] - 0.0f) < 0.15f, "synced LFO starts where the song is (half-way through a beat: %.2f)", v[2]);
+        std::printf ("LFO synced 1/4 at 132 bpm: %d cycles, worst %.3f beats off the beat\n", falls, worstBeat);
+    }
+    // Every shape stays within -1..1 and has no hard edge (band-limited), even at 20 Hz
+    {
+        double worstStep = 0.0, worstPeak = 0.0;
+        for (int shape = 0; shape < kNumShapes; ++shape)
+        {
+            Params p = plain();
+            p.lfoShape[0] = shape;
+            p.lfoRate[0] = 1.0f;
+            auto e = make (p, sr);
+            float prev = 0.0f;
+            Out o;
+            run (*e, sr, 1.0, silence(), o, 1, [&] (long at)
+            {
+                const float v = e->sourceNow (ModLfo1);
+                if (at > 1) worstStep = std::max (worstStep, (double) std::fabs (v - prev));
+                worstPeak = std::max (worstPeak, (double) std::fabs (v));
+                prev = v;
+            });
+        }
+        CHECK (worstStep < 0.03 && worstPeak <= 1.0001, "all 7 LFO shapes at 20 Hz: no hard edges (largest step %.4f per sample), within -1..1 (%.4f)", worstStep, worstPeak);
+        std::printf ("LFO shapes at 20 Hz: largest step %.4f per sample\n", worstStep);
+    }
+    // Envelope: a note starts it, as high as its velocity; Attack and Decay as the knobs say
+    {
+        Params p = plain();
+        p.envAttack = 0.5f;                                         // 22.4 ms
+        p.envDecay = 0.4f;                                          // 105 ms to 1%
+        p.modSource[TargetQ] = ModEnv;
+        auto e = make (p, sr);
+        Out o;
+        run (*e, sr, 0.05, silence(), o);
+        e->noteOn (60, 0.8f);
+        std::vector<float> v;
+        run (*e, sr, 0.6, silence(), o, 16, [&] (long at) { if (at > 0) v.push_back (e->sourceNow (ModEnv)); });
+        const double lat = e->latencySamples() > 0 ? 0.0 : 0.0;
+        (void) lat;
+        size_t top = 0;
+        for (size_t i = 0; i < v.size(); ++i) if (v[i] > v[top]) top = i;
+        size_t t90 = 0, t1 = 0;
+        for (size_t i = 0; i < v.size(); ++i) if (v[i] >= 0.9f * v[top]) { t90 = i; break; }
+        for (size_t i = top; i < v.size(); ++i) if (v[i] <= 0.01f * v[top]) { t1 = i; break; }
+        const double attackMs = (double) (t90 * 16) / sr * 1000.0 / 0.9, decayMs = (double) ((t1 - top) * 16) / sr * 1000.0;
+        CHECK (std::fabs (v[top] - 0.8f) < 0.01f, "Envelope peak = velocity (%.3f)", v[top]);
+        CHECK (std::fabs (attackMs / envAttackMs (0.5f) - 1.0) < 0.15, "Envelope attack %.1f ms (knob says %.1f)", attackMs, envAttackMs (0.5f));
+        CHECK (std::fabs (decayMs / envDecayMs (0.4f) - 1.0) < 0.1, "Envelope decay to 1%%: %.1f ms (knob says %.1f)", decayMs, envDecayMs (0.4f));
+        std::printf ("envelope: peak %.3f (velocity 0.8), attack %.1f ms (%.1f), decay %.1f ms (%.1f)\n", v[top], attackMs, envAttackMs (0.5f), decayMs, envDecayMs (0.4f));
+    }
+    // Follower: silence 0; a -6 dB signal near 7/8; follows the Speed knob back down
+    {
+        Params p = plain();
+        p.followSpeed = 0.4f;                                       // 12 ms
+        p.modSource[TargetQ] = ModFollow;
+        auto e = make (p, sr);
+        std::vector<float> v;
+        Out o;
+        run (*e, sr, 1.0, [&] (long i, float& l, float& r) { l = r = i < (long) (0.5 * sr) ? 0.5f * (float) std::sin (2.0 * kPi * 200.0 * (double) i / sr) : 0.0f; },
+             o, 48, [&] (long at) { if (at > 0) v.push_back (e->sourceNow (ModFollow)); });
+        const float loud = v[(size_t) (0.45 * sr / 48)], after = v[(size_t) (0.6 * sr / 48)];
+        CHECK (loud > 0.8f && loud < 0.9f && after < 0.05f, "Follower: a -6 dB sine reads %.2f (0 dB = 1, -48 dB = 0), 100 ms after it stops %.3f", loud, after);
+    }
+    // Note sine on Frequency: sidebands at the note's frequency around a sine through the filter (FM)
+    {
+        Params p = plain();
+        p.keyTrack = false;
+        p.freq = freqKnobFor (1000.0f);
+        p.outLeft = TypeBP;
+        p.q = 0.45f;
+        auto side = [&] (bool on)
+        {
+            Params q = p;
+            if (on) { q.modSource[TargetFreq] = ModNoteSine; q.modDepth[TargetFreq] = 0.1f; }
+            auto e = make (q, sr);
+            e->noteOn (69, 0.0f);                                   // A4: 440 Hz
+            Out o;
+            run (*e, sr, 1.0, sine (sr, 1000.0, 0.1f), o);
+            const double f = amplitudeAt (o.l, 9600, 48000, 1000.0, sr);
+            return db (std::max (amplitudeAt (o.l, 9600, 48000, 1440.0, sr), amplitudeAt (o.l, 9600, 48000, 560.0, sr)) / f);
+        };
+        const double off = side (false), on = side (true);
+        CHECK (on > -40.0 && off < -80.0, "Note sine on Frequency: sidebands at 1 kHz +- 440 Hz (%.1f dB; without it %.1f dB)", on, off);
+    }
+    // Feedback on Frequency (the manual's Feedback Distortion): many more harmonics, bounded at any depth
+    {
+        Params p = plain();
+        p.keyTrack = false;
+        p.freq = 0.4f;
+        p.q = 0.45f;
+        p.outRight = TypeBP;
+        auto harm = [&] (float depth, double& mx)
+        {
+            Params q = p;
+            if (depth != 0.0f) { q.modSource[TargetFreq] = ModFeedback; q.modDepth[TargetFreq] = depth; }
+            auto e = make (q, sr);
+            Out o;
+            run (*e, sr, 1.0, sine (sr, 110.0, 0.25f), o);
+            mx = std::max (peak (o.l), peak (o.r));
+            double h = 0.0;
+            for (int k = 2; k <= 10; ++k) h += amplitudeAt (o.l, 9600, 48000, 110.0 * k, sr);
+            return db (h / amplitudeAt (o.l, 9600, 48000, 110.0, sr));
+        };
+        double m0, m1, m2;
+        const double clean = harm (0.0f, m0), dirty = harm (0.5f, m1);
+        harm (-1.0f, m2);
+        CHECK (dirty > clean + 15.0, "Feedback on Frequency (depth 50%%): harmonics %.1f dB (without %.1f dB)", dirty, clean);
+        CHECK (std::isfinite (m2) && m2 < 4.0, "Feedback at full depth: bounded (%.2f)", m2);
+        std::printf ("feedback distortion: harmonics %.1f dB, without %.1f dB\n", dirty, clean);
+    }
+    // Side chain on Level: the side chain's sine shapes the input (sidebands)
+    {
+        Params p = plain();
+        p.freq = 1.0f;
+        p.modSource[TargetLevel] = ModSide;
+        p.modDepth[TargetLevel] = 0.3f;
+        auto e = make (p, sr);
+        std::vector<float> tr (256), sc (256), ol (256), orr (256), all;
+        for (int blk = 0; blk < (int) (1.0 * sr / 256); ++blk)
+        {
+            for (int i = 0; i < 256; ++i)
+            {
+                const double t = (blk * 256 + i) / sr;
+                tr[(size_t) i] = 0.2f * (float) std::sin (2.0 * kPi * 1000.0 * t);
+                sc[(size_t) i] = 0.5f * (float) std::sin (2.0 * kPi * 100.0 * t);
+            }
+            e->process (tr.data(), tr.data(), sc.data(), sc.data(), ol.data(), orr.data(), 256);
+            all.insert (all.end(), ol.begin(), ol.end());
+        }
+        const double sb = db (amplitudeAt (all, 9600, 48000, 1100.0, sr) / amplitudeAt (all, 9600, 48000, 1000.0, sr));
+        CHECK (sb > -25.0, "Side chain on Level: sidebands at 1 kHz +- 100 Hz (%.1f dB)", sb);
+    }
+}
+
+static void testModTargets()
+{
+    const double sr = 48000.0;
+    // Level: from 0 (silent), the envelope opens it on a note
+    {
+        Params p = plain();
+        p.freq = 1.0f;
+        p.level = 0.0f;
+        p.envAttack = 0.0f; p.envDecay = 0.5f;
+        p.modSource[TargetLevel] = ModEnv;
+        p.modDepth[TargetLevel] = 0.7f;
+        auto e = make (p, sr);
+        Out o;
+        run (*e, sr, 0.3, sine (sr, 300.0, 0.3f), o);
+        const double before = peak (o.l, 2400, o.l.size());
+        e->noteOn (60, 1.0f);
+        Out o2;
+        run (*e, sr, 0.1, sine (sr, 300.0, 0.3f), o2);
+        CHECK (before == 0.0 && peak (o2.l, 0, 1200) > 0.2, "Level 0 with the envelope on Level: silent, then a note opens it (%.3f)", peak (o2.l, 0, 1200));
+    }
+    // Radiate L moves the left pair only; Radiate R's "Same as Rad L" follows L's source with its own (here inverted) depth;
+    // Radiate R set to Off does not move
+    {
+        Params p = plain();
+        p.freq = freqKnobFor (800.0f);
+        p.keyTrack = false;
+        p.radiateL = p.radiateR = 0.4f;
+        p.lfoRate[0] = 0.7f;
+        p.modSource[TargetRadL] = ModLfo1;
+        p.modDepth[TargetRadL] = 0.5f;
+        p.modSource[TargetRadR] = RadRSameAsL;
+        p.modDepth[TargetRadR] = -0.5f;
+        auto e = make (p, sr);
+        double corr = 0.0, l2Swing = 0.0;
+        stepRun (*e, sr, 2.0, silence(), 64, [&] (long)
+        {
+            const double a = std::log2 (e->coreHz (L2) / 800.0) - radiateOctaves (0.4f), b = std::log2 (e->coreHz (R2) / 800.0) - radiateOctaves (0.4f);
+            corr += a * b;
+            l2Swing = std::max (l2Swing, std::fabs (a));
+        });
+        CHECK (corr < 0.0 && l2Swing > 0.3, "Same as Rad L, inverted depth: the right pair moves against the left (%.2f octaves swing)", l2Swing);
+        p.modSource[TargetRadR] = 1;                                // Off
+        auto e2 = make (p, sr);
+        double rMove = 0.0;
+        stepRun (*e2, sr, 1.0, silence(), 64, [&] (long) { rMove = std::max (rMove, std::fabs (std::log2 (e2->coreHz (R2) / 800.0) - radiateOctaves (0.4f))); });
+        CHECK (rMove < 0.01, "Radiate R set to Off: the right pair stays (%.4f octaves)", rMove);
+    }
+    // Q: an LFO on Q moves the resonance (what the panel shows)
+    {
+        Params p = plain();
+        p.q = 0.4f;
+        p.lfoRate[1] = 0.8f;
+        p.modSource[TargetQ] = ModLfo2;
+        p.modDepth[TargetQ] = 0.3f;
+        auto e = make (p, sr);
+        double lo = 1e9, hi = 0.0;
+        stepRun (*e, sr, 1.0, silence(), 64, [&] (long) { lo = std::min (lo, (double) e->qNow()); hi = std::max (hi, (double) e->qNow()); });
+        CHECK (std::fabs (std::log2 (lo / qValue (0.1f))) < 0.3 && std::fabs (std::log2 (hi / qValue (0.7f))) < 0.3,
+               "LFO 2 on Q, depth 30%% from 0.4: Q moves %.2f .. %.0f (knob 0.1 .. 0.7: %.2f .. %.0f)", lo, hi, qValue (0.1f), qValue (0.7f));
+    }
+    // !!¡¡ from the new sources: LFO 1 square fires !!¡¡ 1 on each cycle; the envelope fires on notes; the follower on hits
+    {
+        Params p = plain();
+        p.freq = freqKnobFor (300.0f);
+        p.keyTrack = false;
+        p.lfoShape[0] = ShapeSquare;
+        p.lfoRate[0] = presets::rateKnob (4.0f);
+        p.bangSource[0] = BangLfo1;
+        p.bangAmount[0] = 1.0f;
+        auto e = make (p, sr);
+        int jumps = 0;
+        bool up = false;
+        stepRun (*e, sr, 2.0, silence(), 32, [&] (long)
+        {
+            const bool now = std::log2 (e->coreHz (L1) / 300.0) > 1.5;
+            if (now && ! up) ++jumps;
+            up = now;
+        });
+        CHECK (jumps >= 7 && jumps <= 9, "!!¡¡ 1 from LFO 1 (square, 4 Hz): %d jumps in 2 s", jumps);
+        p.bangSource[0] = BangEnv;
+        p.envAttack = 0.0f;
+        auto e2 = make (p, sr);
+        Out o;
+        run (*e2, sr, 0.05, silence(), o);
+        const float base = e2->coreHz (L1);
+        e2->noteOn (60, 1.0f);
+        double best = 0.0;
+        stepRun (*e2, sr, 0.05, silence(), 16, [&] (long) { best = std::max (best, std::log2 ((double) e2->coreHz (L1) / base)); });
+        CHECK (best > 1.5, "!!¡¡ 1 from the envelope: a note makes it jump (%.2f octaves)", best);
+        p.bangSource[0] = BangFollow;
+        p.followSpeed = 0.1f;
+        auto e3 = make (p, sr);
+        int hits = 0;
+        up = false;
+        stepRun (*e3, sr, 2.0, [&] (long i, float& l, float& r) { l = r = (i % 24000) < 600 ? 0.7f * (float) std::sin ((double) i) : 0.0f; }, 32, [&] (long)
+        {
+            const bool now = std::log2 (e3->coreHz (L1) / 300.0) > 1.0;
+            if (now && ! up) ++hits;
+            up = now;
+        });
+        CHECK (hits == 4, "!!¡¡ 1 from the follower: a jump on each of 4 hits (%d)", hits);
+    }
+}
+
+// Fast, deep modulation stays clean: square LFO at 20 Hz on Level and Frequency at full depth, depths flipped every
+// block, source menus switched while playing
+static void testModSmooth()
+{
+    const double sr = 48000.0;
+    {
+        Params p = plain();
+        p.freq = 1.0f;
+        p.lfoShape[0] = ShapeSquare;
+        p.lfoRate[0] = 1.0f;
+        p.modSource[TargetLevel] = ModLfo1;
+        p.modDepth[TargetLevel] = -1.0f;
+        auto e = make (p, sr);
+        Out o;
+        run (*e, sr, 2.0, sine (sr, 30.0, 0.5f), o);
+        const double hz = sharpestHz (o.l, sr, 4800);
+        CHECK (hz < 600.0, "square LFO at 20 Hz on Level at full depth (silence to +18 dB), a 30 Hz sine: no clicks (changes no faster than a %.0f Hz sine)", hz);
+        std::printf ("square LFO at 20 Hz on Level, full depth: changes no faster than a %.0f Hz sine\n", hz);
+    }
+    {
+        Params p = plain();
+        p.freq = 1.0f;
+        p.modSource[TargetLevel] = ModLfo1;
+        p.lfoRate[0] = 0.0f;                                       // nearly still: what moves is the depth
+        auto e = make (p, sr);
+        Out o;
+        int k = 0;
+        run (*e, sr, 3.0, sine (sr, 30.0, 0.5f), o, 256, [&] (long) { p.modDepth[TargetLevel] = (k++ % 2) ? 1.0f : -1.0f; e->setParams (p); });
+        CHECK (sharpestHz (o.l, sr, 4800) < 600.0, "Level depth flipped -100%% / +100%% every block: smoothed, no clicks (no faster than a %.0f Hz sine)", sharpestHz (o.l, sr, 4800));
+    }
+    {
+        Params p = plain();
+        p.freq = 1.0f;
+        p.modDepth[TargetLevel] = 0.6f;
+        p.lfoShape[0] = ShapeSquare; p.lfoRate[0] = 0.0f;
+        auto e = make (p, sr);
+        e->noteOn (60, 1.0f);
+        Out o;
+        int k = 0;
+        const int order[5] = { ModLfo1, ModOff, ModFollow, ModLfo2, ModEnv };
+        run (*e, sr, 4.0, sine (sr, 30.0, 0.4f), o, 256, [&] (long pos)
+        {
+            if (pos % 4096 == 0) { p.modSource[TargetLevel] = order[k++ % 5]; e->setParams (p); }
+        });
+        CHECK (sharpestHz (o.l, sr, 4800) < 600.0, "Level's source switched every 85 ms: cross-faded, no clicks (no faster than a %.0f Hz sine)", sharpestHz (o.l, sr, 4800));
+    }
+    {
+        // the cutoff driven end to end at audio rate (Note sine, full depth, full Q), loud noise: bounded
+        Params p = plain();
+        p.q = 1.0f;
+        p.modSource[TargetFreq] = ModNoteSine; p.modDepth[TargetFreq] = 1.0f;
+        p.modSource[TargetRadL] = ModFeedback; p.modDepth[TargetRadL] = -1.0f;
+        p.modSource[TargetQ] = ModNoteSine; p.modDepth[TargetQ] = 1.0f;
+        auto e = make (p, sr);
+        e->noteOn (90, 1.0f);
+        Out o;
+        run (*e, sr, 5.0, noise (6, 0.9f), o);
+        double mx = std::max (peak (o.l), peak (o.r));
+        CHECK (std::isfinite (mx) && mx < 8.0, "audio-rate modulation at full depth on Frequency, Radiate and Q, full Q, loud noise: bounded (%.2f)", mx);
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ 9. presets
+
+// Test material for level matching, each at -18 dB RMS: pink noise, a drum loop and a bass line (120 bpm, deterministic).
+static std::vector<float> material (int which, double sr, double seconds)
+{
+    const long n = (long) (seconds * sr);
+    std::vector<float> v ((size_t) n);
+    std::mt19937 g (1234u + (unsigned) which);
+    std::uniform_real_distribution<float> u (-1.0f, 1.0f);
+    if (which == 0)
+    {
+        auto src = pink (77, 1.0f);
+        for (long i = 0; i < n; ++i) { float l, r; src (i, l, r); v[(size_t) i] = l; }
+    }
+    else if (which == 1)
+    {
+        const double beat = 0.5;                                   // 120 bpm
+        double hpX = 0.0, hpY = 0.0, kPh = 0.0;
+        for (long i = 0; i < n; ++i)
+        {
+            const double t = (double) i / sr, inBeat = std::fmod (t, beat), in8 = std::fmod (t, beat * 0.5);
+            const int beatNo = (int) (t / beat) % 4;
+            double x = 0.0;
+            if (beatNo == 0 || beatNo == 2) { kPh += (45.0 + 80.0 * std::exp (-inBeat / 0.03)) / sr; x += 0.9 * std::sin (2.0 * kPi * kPh) * std::exp (-inBeat / 0.18); }
+            if (beatNo == 1 || beatNo == 3) x += (0.45 * u (g) + 0.3 * std::sin (2.0 * kPi * 185.0 * inBeat)) * std::exp (-inBeat / 0.09);
+            const double hat = u (g);
+            hpY = 0.95 * (hpY + hat - hpX); hpX = hat;
+            x += 0.25 * hpY * std::exp (-in8 / 0.025);
+            v[(size_t) i] = (float) x;
+        }
+    }
+    else
+    {
+        const int notes[16] = { 28, 28, 40, 28, 31, 31, 33, 28, 28, 28, 40, 35, 33, 31, 28, 26 };
+        double ph = 0.0, lp = 0.0;
+        for (long i = 0; i < n; ++i)
+        {
+            const double t = (double) i / sr, step = 0.125;          // sixteenths
+            const int k = (int) (t / step) % 16;
+            const double hz = 440.0 * std::exp2 ((notes[k] - 69) / 12.0), dt = hz / sr;
+            ph += dt; if (ph >= 1.0) ph -= 1.0;
+            double saw = 2.0 * ph - 1.0;                             // a band-limited saw (polyBLEP)
+            if (ph < dt) { const double x = ph / dt; saw -= x + x - x * x - 1.0; }
+            else if (ph > 1.0 - dt) { const double x = (ph - 1.0) / dt; saw -= x * x + x + x + 1.0; }
+            const double env = std::exp (-std::fmod (t, step) / 0.09);
+            lp += (1.0 - std::exp (-2.0 * kPi * 900.0 / sr)) * (saw * env - lp);
+            v[(size_t) i] = (float) lp;
+        }
+    }
+    const double r = rms (v, 0, v.size());
+    for (auto& x : v) x = (float) (x * std::pow (10.0, -18.0 / 20.0) / r);
+    return v;
+}
+
+// A preset's level against the dry input (dB), averaged over the three materials; each one's too.
+static double presetLevel (const Params& p, double sr, double each[3])
+{
+    double sum = 0.0;
+    for (int m = 0; m < 3; ++m)
+    {
+        const auto in = material (m, sr, 6.0);
+        auto e = make (p, sr);
+        Out o;
+        run (*e, sr, 6.0, [&] (long i, float& l, float& r) { l = r = in[(size_t) i]; }, o);
+        const size_t a = (size_t) (1.0 * sr);
+        const double outPow = 0.5 * (std::pow (rms (o.l, a, o.l.size()), 2.0) + std::pow (rms (o.r, a, o.r.size()), 2.0));
+        each[m] = db (std::sqrt (outPow) / rms (in, a, in.size()));
+        sum += each[m];
+    }
+    return sum / 3.0;
+}
+
+static void testPresets (bool match)
+{
+    const double sr = 48000.0;
+    using namespace presets;
+    Params keep;
+    keep.snap = 2; keep.scale = 17; keep.key = 9; keep.quality = 2;
+    int kept = 0, matched = 0;
+    double worst = 0.0;
+    for (int i = 0; i < kNumPresets; ++i)
+    {
+        const Params p = presetParams (i, keep);
+        if (p.snap == keep.snap && p.scale == keep.scale && p.key == keep.key && p.quality == keep.quality) ++kept;
+        if (i == 0)
+        {
+            const Params d;
+            CHECK (std::memcmp (&d.level, &p.level, sizeof (float)) == 0 && p.outDb == 0.0f && p.freq == d.freq, "Init = the first-load settings");
+            continue;
+        }
+        Params q = p;
+        q.quality = 1;
+        double each[3];
+        double lvl = presetLevel (q, sr, each);
+        if (match)
+        {
+            double out = q.outDb;
+            for (int it = 0; it < 4 && std::fabs (lvl) > 0.05; ++it) { out = std::clamp (out - lvl, -60.0, 12.0); q.outDb = (float) out; lvl = presetLevel (q, sr, each); }
+            std::printf ("match %2d %-22s Out %.1f dB -> %.2f dB (pink %.1f, drums %.1f, bass %.1f)\n", i, kInfo[i].name, out, lvl, each[0], each[1], each[2]);
+        }
+        worst = std::max (worst, std::fabs (lvl));
+        if (std::fabs (lvl) <= 1.0) ++matched;
+        else std::printf ("  preset %s: %.2f dB from the dry level (pink %.1f, drums %.1f, bass %.1f)\n", kInfo[i].name, lvl, each[0], each[1], each[2]);
+        double mx = 0.0;
+        {
+            auto e = make (p, sr);
+            Out o;
+            int k = 0;
+            run (*e, sr, 4.0, noise (3, 0.7f), o, 512, [&] (long) { if (k++ % 20 == 0) e->noteOn (36 + k % 40, 0.9f); });
+            mx = std::max (peak (o.l), peak (o.r));
+        }
+        CHECK (std::isfinite (mx) && mx < 1.5, "preset %s with loud noise and notes: bounded (%.2f)", kInfo[i].name, mx);
+    }
+    CHECK (kept == kNumPresets, "no preset changes Pitch Snap, Scale, Key or Quality (%d of %d)", kept, kNumPresets);
+    CHECK (matched == kNumPresets - 1, "presets level matched to the dry input within 1 dB, averaged over pink noise, drums and bass (%d of %d; worst %.2f dB)",
+           matched, kNumPresets - 1, worst);
+    std::printf ("presets: %d level matched within 1 dB (worst %.2f dB)\n", matched, worst);
+}
+
+int main (int argc, char** argv)
+{
+    if (argc > 1 && std::string (argv[1]) == "--match") { testPresets (true); return 0; }
     testShapes();
     testTuning();
     testResonance();
@@ -894,6 +1496,11 @@ int main()
     testStability();
     testAliasing();
     testDefaults();
+    testFrozen();
+    testModSources();
+    testModTargets();
+    testModSmooth();
+    testPresets (false);
     testCpu();
     std::printf ("engine tests: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

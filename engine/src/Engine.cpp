@@ -35,6 +35,11 @@ Engine::Engine()
     for (auto& m : inMeter) m.store (0.0f);
     for (auto& m : outMeter) m.store (0.0f);
     for (auto& l : lim) l.fn = { 0.6, 0.4 };           // the PEDWAR master limiter: linear to 0.6, flat at 1.0
+    for (auto& a : shownSrc) a.store (0.0f);
+    for (auto& a : shownMod) a.store (0.0f);
+    for (int i = 0; i <= kQTable; ++i) qTable[i] = std::log2 (qValue ((float) i / (float) kQTable));
+    lfo[0].seed = 0x9E3779B9u;
+    lfo[1].seed = 0x7F4A7C15u;
 }
 
 float Engine::targetHz (float freqKnob, bool keyTrack, int note, int snap, int scale, int key)
@@ -75,6 +80,8 @@ void Engine::prepare (double sampleRate, int)
     histLen      = std::clamp ((int) std::lround (0.001 * sr), 1, 255);
     maxHz        = (float) std::min (20000.0, 0.45 * sr);
     holdSamples  = (int) (kSidechainHold * sr);
+    lfoSmooth    = onePoleCoef (0.001, sr);          // two of these: the LFOs' band limit (about 160 Hz)
+    levelModCoef = onePoleCoef (0.001, sr);
     reset();
 }
 
@@ -119,6 +126,7 @@ void Engine::reset()
     bangPos = 0;
     scHold = trackHold = 0;
     scFeeding.store (false);
+    resetModulation();
     // what the panel shows, before the first sound
     const float spread[kNumCores] = { -radL, radL, -radR, radR };
     for (int c = 0; c < kNumCores; ++c)
@@ -162,14 +170,14 @@ void Engine::noteOn (int note, float velocity)
     updatePitch();
     const float v = std::clamp (velocity, 0.0f, 1.0f);
     gateVel = v;
-    schedule (params.ping ? v : 0.0f, params.bangSource[0] == BangNotes ? v : 0.0f, params.bangSource[1] == BangNotes ? v : 0.0f);
+    schedule (params.ping ? v : 0.0f, params.bangSource[0] == BangNotes ? v : 0.0f, params.bangSource[1] == BangNotes ? v : 0.0f, v);
 }
 
-void Engine::schedule (float ping, float bang0, float bang1)
+void Engine::schedule (float ping, float bang0, float bang1, float env)
 {
-    if (ping <= 0.0f && bang0 <= 0.0f && bang1 <= 0.0f) return;
+    if (ping <= 0.0f && bang0 <= 0.0f && bang1 <= 0.0f && env <= 0.0f) return;
     if (evCount == kMaxEvents) { evHead = (evHead + 1) % kMaxEvents; --evCount; }      // (never in practice)
-    events[(evHead + evCount) % kMaxEvents] = { clock + trigDelay, ping, { bang0, bang1 } };
+    events[(evHead + evCount) % kMaxEvents] = { clock + trigDelay, ping, { bang0, bang1 }, env };
     ++evCount;
 }
 
@@ -191,6 +199,121 @@ void Engine::allNotesOff()
 {
     stackSize = 0;
     gateVel = 0.0f;
+}
+
+// ------------------------------------------------------------------------------------------------ modulation
+
+void Engine::setTransport (double tempo, bool playing, double ppq)
+{
+    bpm = (tempo > 1.0 && tempo < 2000.0) ? tempo : 120.0;
+    hostPlaying = playing;
+    ppqNow = ppq;
+    transportNew = true;
+}
+
+float Engine::Lfo::random()
+{
+    seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+    return (float) ((double) seed / 4294967295.0 * 2.0 - 1.0);
+}
+
+float Engine::Lfo::raw (int shape) const
+{
+    const float p = (float) phase;
+    switch (shape)
+    {
+        case ShapeTriangle:     return p < 0.25f ? 4.0f * p : (p < 0.75f ? 2.0f - 4.0f * p : 4.0f * p - 4.0f);
+        case ShapeSawUp:        return 2.0f * p - 1.0f;
+        case ShapeSawDown:      return 1.0f - 2.0f * p;
+        case ShapeSquare:       return p < 0.5f ? 1.0f : -1.0f;
+        case ShapeRandomSteps:  return r1;
+        case ShapeRandomSmooth: return r0 + (r1 - r0) * (0.5f - 0.5f * (float) std::cos (kPi * (double) p));
+        default:                return (float) std::sin (2.0 * kPi * phase);
+    }
+}
+
+void Engine::resetModulation()
+{
+    for (int k = 0; k < 2; ++k)
+    {
+        auto& L = lfo[k];
+        L.phase = 0.0;
+        L.seed = k == 0 ? 0x9E3779B9u : 0x7F4A7C15u;
+        L.r0 = L.random();
+        L.r1 = L.random();
+        L.s1 = L.s2 = lfoOut[k] = L.raw (std::clamp (params.lfoShape[k], 0, kNumShapes - 1));
+    }
+    envVal = envPeak = pendingEnv = 0.0f;
+    envStage = 0;
+    follow = followOut = 0.0f;
+    nsPhase = 0.0;
+    nsNow = 0.0f;
+    fbLast = 0.0;
+    sideNow = sidePrev = 0.0f;
+    for (int t = 0; t < kNumModTargets; ++t)
+    {
+        slot[t].cur = slot[t].prev = modSourceOf (params, t);
+        slot[t].w = 1.0f;
+        slot[t].depth = std::clamp (params.modDepth[t], -1.0f, 1.0f);
+    }
+    levelKnob = std::clamp (params.level, 0.0f, 1.0f);
+    radLKnob = std::clamp (params.radiateL, 0.0f, 1.0f);
+    radRKnob = std::clamp (params.radiateR, 0.0f, 1.0f);
+    qKnob = std::clamp (params.q, 0.0f, 1.0f);
+    levelMod = levelGain (params.level);
+    levelSettling = false;
+    for (auto& a : shownSrc) a.store (0.0f);
+    for (auto& a : shownMod) a.store (0.0f);
+}
+
+// Once per block: what the time knobs mean now, and the synced LFOs' place in the bar.
+void Engine::startBlockModulation()
+{
+    const Params& P = params;
+    const double atk = std::max (1.0, envAttackMs (P.envAttack) * 0.001 * sr);
+    envAttackStep = (float) (1.0 / atk);
+    envDecayMul = (float) std::exp (std::log (0.01) / std::max (1.0, envDecayMs (P.envDecay) * 0.001 * sr));   // 1% at Decay
+    const double fms = followMs (P.followSpeed) * 0.001;
+    followRel = onePoleCoef (fms, sr);
+    followAtt = onePoleCoef (std::max (0.0003, 0.25 * fms), sr);
+    for (int k = 0; k < 2; ++k)
+        lfoInc[k] = (P.lfoSync[k] ? bpm / 60.0 / kDivisionBeats[divisionIndex (P.lfoRate[k])] : (double) lfoHz (P.lfoRate[k])) / sr;
+    if (transportNew)
+    {
+        transportNew = false;
+        if (hostPlaying && ppqNow >= 0.0)
+            for (int k = 0; k < 2; ++k)
+                if (P.lfoSync[k])
+                {
+                    auto& L = lfo[k];
+                    const double beats = kDivisionBeats[divisionIndex (P.lfoRate[k])];
+                    const double ph = ppqNow / beats - std::floor (ppqNow / beats);
+                    if (std::fabs (ph - L.phase) > 0.5) { L.r0 = L.r1; L.r1 = L.random(); }   // a new cycle began
+                    L.phase = ph;
+                }
+    }
+}
+
+float Engine::sourceValue (int s) const
+{
+    switch (s)
+    {
+        case ModLfo1:     return lfoOut[0];
+        case ModLfo2:     return lfoOut[1];
+        case ModEnv:      return envVal;
+        case ModFollow:   return followOut;
+        case ModNoteSine: return nsNow;
+        case ModFeedback: return (float) fbLast;
+        case ModSide:     return sideNow;
+        default:          return 0.0f;
+    }
+}
+
+float Engine::qLog2 (float knob) const
+{
+    const float x = std::clamp (knob, 0.0f, 1.0f) * (float) kQTable;
+    const int i = std::min (kQTable - 1, (int) x);
+    return qTable[i] + (x - (float) i) * (qTable[i + 1] - qTable[i]);
 }
 
 // ------------------------------------------------------------------------------------------------ !!¡¡
@@ -249,6 +372,9 @@ void Engine::process (const float* inL, const float* inR, const float* sideL, co
     const bool monoOutWanted = P.outMode == OutMono && P.outLeft != TypeSP;
     const float lo = std::log2 (kMinHz), hi = std::log2 (maxHz);
     float peakIn[2] = {}, peakOut[2] = {};
+    startBlockModulation();
+    const double nsHz = std::min ((double) maxHz, 440.0 * std::exp2 ((double) (noteNow - 69) / 12.0));
+    float total[kNumModTargets] = {}, lastLogQ = logQ, lastFOff = 0.0f;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -277,10 +403,77 @@ void Engine::process (const float* inL, const float* inR, const float* sideL, co
             const auto& ev = events[evHead];
             pendingPing = std::max (pendingPing, ev.ping);
             for (int b = 0; b < 2; ++b) bang[b].pending = std::max (bang[b].pending, ev.bang[b]);
+            pendingEnv = std::max (pendingEnv, ev.env);
             evHead = (evHead + 1) % kMaxEvents;
             --evCount;
         }
         ++clock;
+
+        // ---- modulation sources (project rate). None of this touches the sound unless a source is chosen somewhere.
+        for (int k = 0; k < 2; ++k)
+        {
+            auto& L = lfo[k];
+            L.phase += lfoInc[k];
+            if (L.phase >= 1.0) { L.phase -= std::floor (L.phase); L.r0 = L.r1; L.r1 = L.random(); }
+            const float r = L.raw (std::clamp (P.lfoShape[k], 0, kNumShapes - 1));
+            L.s1 += lfoSmooth * (r - L.s1);                  // two one-poles at about 160 Hz: no shape has a hard edge
+            L.s2 += lfoSmooth * (L.s1 - L.s2);
+            lfoOut[k] = L.s2;
+        }
+        if (pendingEnv > 0.0f) { envPeak = pendingEnv; pendingEnv = 0.0f; envStage = 1; }
+        if (envStage == 1)
+        {
+            envVal += envAttackStep * envPeak;
+            if (envVal >= envPeak) { envVal = envPeak; envStage = 2; }
+        }
+        else if (envStage == 2)
+        {
+            envVal *= envDecayMul;
+            if (envVal < 1.0e-5f) { envVal = 0.0f; envStage = 0; }
+        }
+        {
+            const float a = std::max (std::fabs (xl), std::fabs (xr));
+            follow += (a > follow ? followAtt : followRel) * (a - follow);
+            if (follow < 1.0e-9f) follow = 0.0f;
+            followOut = follow > 0.0039810717f ? std::min (1.0f, (20.0f * std::log10 (follow) + 48.0f) / 48.0f) : 0.0f;
+        }
+        sidePrev = sideNow;
+        sideNow = 0.5f * (sl + sr_);
+        nsInc = nsHz / osRate;
+        const double nsPhase0 = nsPhase;
+        nsPhase += nsInc * (double) fac;
+        nsPhase -= std::floor (nsPhase);
+
+        // the five targets: source cross-fades, depths, the knobs they move
+        bool fastOf[kNumModTargets] = {}, activeOf[kNumModTargets] = {}, needSine = false;
+        float slowOf[kNumModTargets] = {};
+        for (int t = 0; t < kNumModTargets; ++t)
+        {
+            auto& S = slot[t];
+            const int want = modSourceOf (P, t);
+            if (want != S.cur) { S.prev = S.cur; S.cur = want; S.w = 0.0f; }
+            if (S.w < 1.0f) S.w = std::min (1.0f, S.w + rampStep);
+            S.depth += smoothKnob * (std::clamp (P.modDepth[t], -1.0f, 1.0f) - S.depth);
+            activeOf[t] = S.active();
+            needSine = needSine || S.cur == ModNoteSine || (S.w < 1.0f && S.prev == ModNoteSine);
+        }
+        nsNow = needSine ? (float) std::sin (2.0 * kPi * nsPhase0) : 0.0f;
+        for (int t = 0; t < kNumModTargets; ++t)
+        {
+            if (! activeOf[t]) { total[t] = 0.0f; continue; }
+            const auto& S = slot[t];
+            const float cw = S.depth * S.w, pw = S.depth * (1.0f - S.w);
+            float slow = 0.0f, fast = 0.0f;
+            (isAudioSource (S.cur) ? fast : slow) += cw * sourceValue (S.cur);
+            if (S.w < 1.0f) (isAudioSource (S.prev) ? fast : slow) += pw * sourceValue (S.prev);
+            fastOf[t] = isAudioSource (S.cur) || (S.w < 1.0f && isAudioSource (S.prev));
+            slowOf[t] = slow;
+            total[t] = slow + fast;
+        }
+        levelKnob += smoothKnob * (std::clamp (P.level, 0.0f, 1.0f) - levelKnob);
+        radLKnob += smoothKnob * (std::clamp (P.radiateL, 0.0f, 1.0f) - radLKnob);
+        radRKnob += smoothKnob * (std::clamp (P.radiateR, 0.0f, 1.0f) - radRKnob);
+        qKnob += smoothKnob * (std::clamp (P.q, 0.0f, 1.0f) - qKnob);
 
         // ---- !!¡¡ (project rate; its signal held back like the audio, see trigDelay)
         bangPos = (bangPos + 1) & 255;
@@ -293,7 +486,11 @@ void Engine::process (const float* inL, const float* inR, const float* sideL, co
                 case BangNotes: s = gateVel; break;
                 case BangInput: s = 0.5f * (xl + xr); audio = true; break;
                 case BangSide:  s = 0.5f * (sl + sr_); audio = true; break;
-                default: break;                                      // Off, and the milestone 2 sources (silent in 0.1.0)
+                case BangLfo1:  s = lfoOut[0]; audio = true; break;   // 0.2.0: through the same threshold as audio
+                case BangLfo2:  s = lfoOut[1]; audio = true; break;
+                case BangEnv:   s = envVal; audio = true; break;
+                case BangFollow: s = followOut; audio = true; break;
+                default: break;                                      // Off
             }
             bangDelay[b][bangPos] = s;
             stepBang (b, bangDelay[b][(bangPos - trigDelay) & 255], audio);
@@ -316,14 +513,28 @@ void Engine::process (const float* inL, const float* inR, const float* sideL, co
             typeR[t].to (t == P.outRight ? 1.0f : 0.0f, rampStep);
         }
 
-        const double Q = std::exp2 ((double) logQ);
+        float logQUse = logQ;
+        if (activeOf[TargetQ]) logQUse = qLog2 (qKnob + total[TargetQ]);          // Q modulated (audio sources: per sample)
+        lastLogQ = logQUse;
+        const double Q = std::exp2 ((double) logQUse);
         const double fb = kK0 - 1.0 / Q;                     // the band-pass feedback (negative: the peaks dip)
-        const float spread[kNumCores] = { -radL, radL, -radR, radR };
+        // Frequency and Radiate modulated by the slow sources: added here (nothing added when they are Off)
+        const float fOff = activeOf[TargetFreq] ? kFreqModOct * slowOf[TargetFreq] : 0.0f;
+        const float rL = activeOf[TargetRadL] ? radiateOctaves (radLKnob + slowOf[TargetRadL]) : radL;
+        const float rR = activeOf[TargetRadR] ? radiateOctaves (radRKnob + slowOf[TargetRadR]) : radR;
+        lastFOff = activeOf[TargetFreq] ? kFreqModOct * total[TargetFreq] : 0.0f;
+        const bool freqFast = (activeOf[TargetFreq] && fastOf[TargetFreq]) || (activeOf[TargetRadL] && fastOf[TargetRadL])
+                           || (activeOf[TargetRadR] && fastOf[TargetRadR]);
+        const bool levelFast = activeOf[TargetLevel] && fastOf[TargetLevel];
+        float bangOct[kNumCores];
+        const float spread[kNumCores] = { -rL, rL, -rR, rR };
         for (int c = 0; c < kNumCores; ++c)
         {
             auto& C = cores[c];
             const auto& B = bang[bangOf (c)];
-            const float lf = std::clamp (logF + spread[c] + B.env * B.amount * kBangMaxOct, lo, hi);
+            bangOct[c] = B.env * B.amount * kBangMaxOct;
+            if (freqFast) continue;                          // worked out per oversampled sample below
+            const float lf = std::clamp (logF + fOff + spread[c] + B.env * B.amount * kBangMaxOct, lo, hi);
             if (lf != C.cLogHz)
             {
                 C.g = std::tan (kPi * std::exp2 ((double) lf) / osRate);
@@ -365,7 +576,40 @@ void Engine::process (const float* inL, const float* inR, const float* sideL, co
             else              { up[q][0].push (xl);        up[q][1].push (xr); }
         }
 
-        const double lvl = level, mx = mix, og = outGain, wl = limitOn.v, wFold = foldOn.v, wMono = monoOut.v;
+        double lvl = level;
+        if (activeOf[TargetLevel] && ! levelFast)
+        {
+            levelMod += (double) levelModCoef * ((double) levelGain (levelKnob + total[TargetLevel]) - levelMod);
+            lvl = levelMod;
+        }
+        if (activeOf[TargetLevel]) levelSettling = true;
+        else
+        {
+            if (levelSettling)
+            {
+                levelMod += (double) levelModCoef * ((double) level - levelMod);
+                if (std::fabs (levelMod - (double) level) < 1.0e-6 * std::max (1.0, (double) level)) levelSettling = false;
+                else lvl = levelMod;
+            }
+            if (! levelSettling) levelMod = level;
+        }
+        const double mx = mix, og = outGain, wl = limitOn.v, wFold = foldOn.v, wMono = monoOut.v;
+        // an audio source's value at oversampled sample s (Note sine, Feedback, Side chain), weighted for target t
+        auto fastAt = [&] (int t, int s, double sine) -> float
+        {
+            const auto& S = slot[t];
+            auto val = [&] (int src) -> float
+            {
+                if (src == ModNoteSine) return (float) sine;
+                if (src == ModFeedback) return (float) fbLast;
+                if (src == ModSide) return sidePrev + (sideNow - sidePrev) * (float) (s + 1) / (float) fac;
+                return 0.0f;
+            };
+            float v = 0.0f;
+            if (isAudioSource (S.cur)) v += S.depth * S.w * val (S.cur);
+            if (S.w < 1.0f && isAudioSource (S.prev)) v += S.depth * (1.0f - S.w) * val (S.prev);
+            return v;
+        };
         double wtL[kNumTypes], wtR[kNumTypes];
         for (int t = 0; t < kNumTypes; ++t) { wtL[t] = typeL[t].v; wtR[t] = typeR[t].v; }
 
@@ -376,6 +620,25 @@ void Engine::process (const float* inL, const float* inR, const float* sideL, co
             {
                 ping = pulseAmp * 0.5 * (1.0 - std::cos (2.0 * kPi * (double) pulsePos / (double) pulseLen));
                 ++pulsePos;
+            }
+
+            if (freqFast || levelFast)
+            {
+                const double sine = needSine ? std::sin (2.0 * kPi * (nsPhase0 + (double) s * nsInc)) : 0.0;
+                if (levelFast) levelMod = lvl = levelGain (levelKnob + slowOf[TargetLevel] + fastAt (TargetLevel, s, sine));
+                if (freqFast)
+                {
+                    const float fo = activeOf[TargetFreq] ? kFreqModOct * (slowOf[TargetFreq] + fastAt (TargetFreq, s, sine)) : 0.0f;
+                    const float rl = activeOf[TargetRadL] ? radiateOctaves (radLKnob + slowOf[TargetRadL] + fastAt (TargetRadL, s, sine)) : radL;
+                    const float rr = activeOf[TargetRadR] ? radiateOctaves (radRKnob + slowOf[TargetRadR] + fastAt (TargetRadR, s, sine)) : radR;
+                    const float sp[kNumCores] = { -rl, rl, -rr, rr };
+                    for (int c = 0; c < kNumCores; ++c)
+                    {
+                        const float lf = std::clamp (logF + fo + sp[c] + bangOct[c], lo, hi);
+                        cores[c].g = std::tan (kPi * std::exp2 ((double) lf) / osRate);
+                        cores[c].cLogHz = lf;
+                    }
+                }
             }
 
             double sideOut[2][kNumTypes] = {};
@@ -423,6 +686,7 @@ void Engine::process (const float* inL, const float* inR, const float* sideL, co
                 wetM += wtL[t] * (sideOut[0][t] + sideOut[1][t]);
             }
             wetL *= 0.5; wetR *= 0.5; wetM *= 0.25;
+            fbLast = std::clamp (wetR, -2.0, 2.0);           // the Feedback source (the right side, in the Right type)
             wetL += wMono * (wetM - wetL);
             wetR += wMono * (wetM - wetR);
 
@@ -498,8 +762,11 @@ void Engine::process (const float* inL, const float* inR, const float* sideL, co
     for (int b = 0; b < 2; ++b)
         shownBang[b].store (std::max (bang[b].env, std::min (1.0f, bang[b].act)) * (bang[b].amount > 0.0f ? 1.0f : 0.0f),
                             std::memory_order_relaxed);
-    shownQ.store ((float) std::exp2 ((double) logQ), std::memory_order_relaxed);
-    shownF.store ((float) std::exp2 ((double) logF), std::memory_order_relaxed);
+    shownQ.store ((float) std::exp2 ((double) lastLogQ), std::memory_order_relaxed);
+    shownF.store ((float) std::exp2 ((double) (logF + lastFOff)), std::memory_order_relaxed);
+    for (int t = 0; t < kNumModTargets; ++t) shownMod[t].store (std::clamp (total[t], -1.0f, 1.0f), std::memory_order_relaxed);
+    for (int sIdx = 0; sIdx < kNumModSources; ++sIdx) shownSrc[sIdx].store (sourceValue (sIdx), std::memory_order_relaxed);
+    if (! std::isfinite (fbLast)) fbLast = 0.0;
     for (int sd = 0; sd < 2; ++sd)
     {
         inMeter[sd].store (peakIn[sd], std::memory_order_relaxed);

@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include <complex>
+#include <moduquad/Presets.h>
 
 using namespace MqStyle;
 using Kind = MqSegments::Kind;
@@ -8,6 +9,20 @@ namespace
 {
     juce::String u8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
     const juce::String& bangs() { static const juce::String s = u8 ("!!\xc2\xa1\xc2\xa1"); return s; }
+
+    // Modulation read-outs (as Logic shows them; a synced LFO shows its length)
+    juce::String timeText (float ms)
+    {
+        if (ms >= 1000.0f) return juce::String (ms / 1000.0f, 2) + " s";
+        return (ms < 9.95f ? juce::String (ms, 1) : juce::String (juce::roundToInt (ms))) + " ms";
+    }
+    juce::String rateText (float v, bool sync)
+    {
+        if (sync) return juce::String (mq::kDivisionNames[mq::divisionIndex (v)]).toUpperCase();
+        const float hz = mq::lfoHz (v);
+        return juce::String (hz, hz < 1.0f ? 2 : 1) + " Hz";
+    }
+    juce::String depthText (float v) { return (v > 0.004f ? "+" : "") + juce::String (juce::roundToInt (v * 100.0f)) + "%"; }
 
     const juce::Font& capsFont()  { static const juce::Font f = font (11.0f, false, 2.0f); return f; }
     const juce::Font& smallCaps() { static const juce::Font f = font (9.5f, false, 1.3f); return f; }
@@ -24,6 +39,16 @@ namespace
     constexpr float kRadLX = 326.0f, kRadRX = 406.0f, kBang1X = 505.0f, kBang2X = 600.0f, kLevelY = 424.0f;
     constexpr float kCols[4] = { 676.0f, 712.0f, 748.0f, 784.0f };     // the Outputs grid: LP BP HP SP
     constexpr float kMeterInX = 30.0f, kMeterOutX = 806.0f;
+    // Modulation and Presets (0.2.0)
+    constexpr float kModTitleY = 552.0f, kModKnobY = 584.0f, kModLabelY = 613.0f, kModValueY = 626.0f;
+    constexpr float kModRate1X = 48.0f, kModRate2X = 166.0f, kFollowX = 390.0f, kModDivX = 436.0f;
+    constexpr float kTargetX[5] = { 466.0f, 518.0f, 570.0f, 622.0f, 674.0f };
+    constexpr float kDepthY = 578.0f, kDepthValueY = 603.0f, kTargetMenuY = 610.0f;
+    constexpr float kMeterTop = 566.0f, kMeterBottom = 590.0f, kMeterDX = -22.0f;
+    // the sources' lamps (after their group titles): LFO 1, LFO 2, Envelope, Follower
+    constexpr float kSrcLampX[4] = { 72.0f, 190.0f, 334.0f, 428.0f }, kSrcLampY = 548.5f;
+    constexpr float kFollowTitleX = 360.0f;
+    constexpr float kPresetX = 769.0f;
 
     float stripX (float hz) { return kStripX0 + (kStripX1 - kStripX0) * std::log10 (hz / 20.0f) / 3.0f; }
     float stripY (float db) { return kStripY1 - (juce::jlimit (kDbBottom, kDbTop, db) - kDbBottom) / (kDbTop - kDbBottom) * (kStripY1 - kStripY0); }
@@ -98,28 +123,28 @@ const std::vector<ModuquadPanel::KnobInfo>& ModuquadPanel::knobInfo()
 {
     using namespace MqParams;
     static const std::vector<KnobInfo> k = {
-        { freq,        80.0f, 224.0f, 31.0f, "FREQUENCY", false, false, 110.0f },
-        { q,          204.0f, 224.0f, 31.0f, "Q",         false, false, 110.0f },
-        { radiateL,   kRadLX, 224.0f, 31.0f, "RADIATE L", false, false, 76.0f },
-        { radiateR,   kRadRX, 224.0f, 31.0f, "RADIATE R", false, false, 76.0f },
-        { bang1Amount, kBang1X, 224.0f, 31.0f, "!!\xc2\xa1\xc2\xa1 1", false, false, 86.0f },
-        { bang2Amount, kBang2X, 224.0f, 31.0f, "!!\xc2\xa1\xc2\xa1 2", false, false, 86.0f },
-        { pingLevel,  708.0f, 262.0f, 18.0f, "LEVEL",  false, false, 70.0f },
-        { pingLength, 784.0f, 262.0f, 18.0f, "LENGTH", false, false, 70.0f },
-        { level,      104.0f, kLevelY, 31.0f, "LEVEL", false, false, 100.0f },
-        { mix,        650.0f, 378.0f, 16.0f, "MIX", false, false, 56.0f },
-        { outLevel,   710.0f, 378.0f, 16.0f, "OUT", false, false, 56.0f },
-        // milestone 2 (dimmed)
-        { lfo1Rate,    48.0f, 584.0f, 14.0f, "RATE", false, true, 0.0f },
-        { lfo2Rate,   166.0f, 584.0f, 14.0f, "RATE", false, true, 0.0f },
-        { envAttack,  280.0f, 584.0f, 14.0f, "ATTACK", false, true, 0.0f },
-        { envDecay,   338.0f, 584.0f, 14.0f, "DECAY", false, true, 0.0f },
-        { followSpeed, 392.0f, 584.0f, 14.0f, "SPEED", false, true, 0.0f },
-        { levelModDepth, 470.0f, 580.0f, 13.0f, nullptr, true, true, 0.0f },
-        { freqModDepth,  522.0f, 580.0f, 13.0f, nullptr, true, true, 0.0f },
-        { radLModDepth,  574.0f, 580.0f, 13.0f, nullptr, true, true, 0.0f },
-        { radRModDepth,  626.0f, 580.0f, 13.0f, nullptr, true, true, 0.0f },
-        { qModDepth,     678.0f, 580.0f, 13.0f, nullptr, true, true, 0.0f },
+        { freq,        80.0f, 224.0f, 31.0f, "FREQUENCY", false, 110.0f },
+        { q,          204.0f, 224.0f, 31.0f, "Q",         false, 110.0f },
+        { radiateL,   kRadLX, 224.0f, 31.0f, "RADIATE L", false, 76.0f },
+        { radiateR,   kRadRX, 224.0f, 31.0f, "RADIATE R", false, 76.0f },
+        { bang1Amount, kBang1X, 224.0f, 31.0f, "!!\xc2\xa1\xc2\xa1 1", false, 86.0f },
+        { bang2Amount, kBang2X, 224.0f, 31.0f, "!!\xc2\xa1\xc2\xa1 2", false, 86.0f },
+        { pingLevel,  708.0f, 262.0f, 18.0f, "LEVEL",  false, 70.0f },
+        { pingLength, 784.0f, 262.0f, 18.0f, "LENGTH", false, 70.0f },
+        { level,      104.0f, kLevelY, 31.0f, "LEVEL", false, 100.0f },
+        { mix,        650.0f, 378.0f, 16.0f, "MIX", false, 56.0f },
+        { outLevel,   710.0f, 378.0f, 16.0f, "OUT", false, 56.0f },
+        // Modulation (0.2.0): the sources' knobs (value under the label), the targets' attenuverters (value under the knob)
+        { lfo1Rate,    kModRate1X, kModKnobY, 14.0f, "RATE", false, 50.0f },
+        { lfo2Rate,    kModRate2X, kModKnobY, 14.0f, "RATE", false, 50.0f },
+        { envAttack,   280.0f, kModKnobY, 14.0f, "ATTACK", false, 54.0f },
+        { envDecay,    338.0f, kModKnobY, 14.0f, "DECAY", false, 54.0f },
+        { followSpeed, kFollowX, kModKnobY, 14.0f, "SPEED", false, 54.0f },
+        { levelModDepth, kTargetX[0], kDepthY, 13.0f, nullptr, true, 46.0f },
+        { freqModDepth,  kTargetX[1], kDepthY, 13.0f, nullptr, true, 46.0f },
+        { radLModDepth,  kTargetX[2], kDepthY, 13.0f, nullptr, true, 46.0f },
+        { radRModDepth,  kTargetX[3], kDepthY, 13.0f, nullptr, true, 46.0f },
+        { qModDepth,     kTargetX[4], kDepthY, 13.0f, nullptr, true, 46.0f },
     };
     return k;
 }
@@ -164,7 +189,7 @@ ModuquadPanel::ModuquadPanel (ModuquadAudioProcessor& p) : proc (p)
     menuFor (pitchKey, "KEY", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, { 204, 296, 62, 20 });
 
     // !!¡¡ sources
-    const juce::StringArray bangShort { "OFF", "NOTES", "INPUT", "SIDECHAIN", "LFO 1 M2", "LFO 2 M2", "ENV M2", "FOLLOW M2" };
+    const juce::StringArray bangShort { "OFF", "NOTES", "INPUT", "SIDECHAIN", "LFO 1", "LFO 2", "ENVELOPE", "FOLLOWER" };
     menuFor (bang1Source, "", bangShort, { 464, 298, 88, 20 });
     menuFor (bang2Source, "", bangShort, { 556, 298, 88, 20 });
 
@@ -181,28 +206,36 @@ ModuquadPanel::ModuquadPanel (ModuquadAudioProcessor& p) : proc (p)
     segs (outLeft, { "LP", "BP", "HP", "SP" }, { 658, (int) kLaneL - 10, 144, 20 }, Kind::Lamps);
     segs (outRight, { "LP", "BP", "HP", "SP" }, { 658, (int) kLaneR - 10, 144, 20 }, Kind::Lamps);
 
-    // Modulation (milestone 2): there, dimmed, not yet working
+    // Modulation (0.2.0): the sources (two LFOs, the envelope, the follower) and the five targets' source menus
     const juce::StringArray shapes { "SINE", "TRI", "SAW UP", "SAW DN", "SQUARE", "RND STEP", "RND SMTH" };
-    dim (&menuFor (lfo1Shape, "", shapes, { 70, 566, 66, 18 }, true), true);
-    dim (&menuFor (lfo2Shape, "", shapes, { 188, 566, 66, 18 }, true), true);
-    dim (&segs (lfo1Sync, { "SYNC" }, { 70, 588, 56, 18 }, Kind::Option), true);
-    dim (&segs (lfo2Sync, { "SYNC" }, { 188, 588, 56, 18 }, Kind::Option), true);
+    menuFor (lfo1Shape, "", shapes, { 70, 566, 66, 18 }, true);
+    menuFor (lfo2Shape, "", shapes, { 188, 566, 66, 18 }, true);
+    segs (lfo1Sync, { "SYNC" }, { 70, 588, 56, 18 }, Kind::Option);
+    segs (lfo2Sync, { "SYNC" }, { 188, 588, 56, 18 }, Kind::Option);
     const juce::StringArray modShort { "OFF", "LFO1", "LFO2", "ENV", "FOLW", "SINE", "FDBK", "SIDE" };
     juce::StringArray modShortR (modShort);
     modShortR.insert (0, "= L");
     for (int t = 0; t < 5; ++t)
-        dim (&menuFor (modSourceIds[t], "", t == 3 ? modShortR : modShort, { 446 + t * 52, 603, 48, 16 }, true), true);
-    for (auto& k : knobs) for (const auto& info : knobInfo()) if (info.m2 && k->getComponentID() == info.id) dim (k.get(), true);
+        menuFor (modSourceIds[t], "", t == 3 ? modShortR : modShort, { (int) kTargetX[t] - 24, (int) kTargetMenuY, 48, 16 }, true);
 
-    // Presets (milestone 2)
-    menus.push_back (std::make_unique<MqMenu> ("", juce::StringArray { "INIT" }));
-    presetMenu = menus.back().get();
-    presetMenu->addItem ("Init", 1);
-    presetMenu->setSelectedId (1, juce::dontSendNotification);
-    presetMenu->setBounds (726, 566, 86, 20);
-    presetMenu->setComponentID ("preset");
-    addAndMakeVisible (*presetMenu);
-    dim (presetMenu, true);
+    // Presets (0.2.0): Logic's preset menu has the same list
+    {
+        juce::StringArray shortNames;
+        for (const auto& info : mq::presets::kInfo) shortNames.add (info.shortName);
+        menus.push_back (std::make_unique<MqMenu> ("", shortNames));
+        presetMenu = menus.back().get();
+        for (int i = 0; i < mq::presets::kNumPresets; ++i) presetMenu->addItem (mq::presets::kInfo[i].name, i + 1);
+        presetMenu->setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
+        presetMenu->setBounds ((int) kPresetX - 48, 550, 96, 20);
+        presetMenu->setComponentID ("preset");
+        presetMenu->onChange = [this]
+        {
+            const int i = presetMenu->getSelectedId() - 1;
+            if (i >= 0 && i != proc.getCurrentProgram()) proc.setCurrentProgram (i);
+            else if (i >= 0) proc.setCurrentProgram (i);       // choosing the same one again loads it again
+        };
+        addAndMakeVisible (*presetMenu);
+    }
 
     timerCallback();
     startTimerHz (30);
@@ -274,6 +307,12 @@ juce::Array<juce::Rectangle<int>> ModuquadPanel::liveAreas()
     a.add ({ 520, 188, 120, 20 });          // the !!¡¡ lamps
     a.add ({ 620, 404, 120, 26 });          // Mix and Out values
     a.add ({ 800, 352, 24, 64 });           // the output level lights
+    a.add ({ 60, 541, 380, 15 });           // the modulation sources' lamps
+    a.add ({ 16, 617, 420, 14 });           // the sources' values (rate, times)
+    for (float x : kTargetX)                // the targets' meters
+        a.add ({ (int) (x + kMeterDX) - 3, (int) kMeterTop - 2, 7, (int) (kMeterBottom - kMeterTop) + 4 });
+    a.add ({ 440, 595, 258, 11 });          // the targets' depths
+    a.add ({ 714, 574, 110, 18 });          // the preset's full name
     return a;
 }
 
@@ -297,8 +336,7 @@ void ModuquadPanel::timerCallback()
         return nullptr;
     };
     using namespace MqParams;
-    const bool bangLive[2] = { shown.bangSource[0] >= mq::BangNotes && shown.bangSource[0] <= mq::BangSide,
-                               shown.bangSource[1] >= mq::BangNotes && shown.bangSource[1] <= mq::BangSide };
+    const bool bangLive[2] = { shown.bangSource[0] != mq::BangOff, shown.bangSource[1] != mq::BangOff };
     dim (byId (bang1Amount), ! bangLive[0]);
     dim (byId (bang2Amount), ! bangLive[1]);
     dim (byId (pingLevel), ! shown.ping);
@@ -306,6 +344,31 @@ void ModuquadPanel::timerCallback()
     dim (byId (pitchKey), shown.scale == 0);
     dim (byId (outMode), shown.outLeft == mq::TypeSP);
     dim (byId (outRight), shown.outMode == mq::OutMono && shown.outLeft != mq::TypeSP);
+
+    // Modulation: a target's depth with its source Off, and a source's controls while nothing uses it
+    for (auto& u : sourceUsed) u = false;
+    for (int t = 0; t < mq::kNumModTargets; ++t)
+    {
+        const int src = mq::modSourceOf (shown, t);
+        sourceUsed[src] = true;
+        dim (byId (modDepthIds[t]), src == mq::ModOff);
+    }
+    for (int b = 0; b < 2; ++b)
+    {
+        const int bs = shown.bangSource[b];
+        if (bs == mq::BangLfo1) sourceUsed[mq::ModLfo1] = true;
+        if (bs == mq::BangLfo2) sourceUsed[mq::ModLfo2] = true;
+        if (bs == mq::BangEnv) sourceUsed[mq::ModEnv] = true;
+        if (bs == mq::BangFollow) sourceUsed[mq::ModFollow] = true;
+    }
+    for (const char* id : { lfo1Rate, lfo1Shape, lfo1Sync }) dim (byId (id), ! sourceUsed[mq::ModLfo1]);
+    for (const char* id : { lfo2Rate, lfo2Shape, lfo2Sync }) dim (byId (id), ! sourceUsed[mq::ModLfo2]);
+    for (const char* id : { envAttack, envDecay }) dim (byId (id), ! sourceUsed[mq::ModEnv]);
+    dim (byId (followSpeed), ! sourceUsed[mq::ModFollow]);
+
+    // the preset chosen (also from Logic's own preset menu)
+    if (presetMenu != nullptr && presetMenu->getSelectedId() != proc.getCurrentProgram() + 1)
+        presetMenu->setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
 
     for (const auto& r : liveAreas()) repaint (r);
 }
@@ -327,28 +390,27 @@ void ModuquadPanel::paintBackdrop (juce::Graphics& g)
     textAt (g, "PARTICLEDOTS", 22.0f, 29.0f, muted(), 11.0f, juce::Justification::centredLeft, false, 2.5f);
 
     // Section frames, each with its title set into the top line
-    struct Frame { float x, y, w, h; juce::String title; bool centred; bool m2; };
+    struct Frame { float x, y, w, h; juce::String title; bool centred; };
     const Frame frames[] = {
-        { 14.5f, 52.5f, 811, 96, u8 ("PEAKS  \xc2\xb7  LIVE"), true, false },
-        { 14.5f, 164.5f, 260, 162, u8 ("FREQUENCY  \xc2\xb7  Q"), false, false },
-        { 286.5f, 164.5f, 160, 162, "RADIATE", false, false },
-        { 458.5f, 164.5f, 190, 162, bangs(), false, false },
-        { 660.5f, 164.5f, 166, 162, u8 ("PING  \xc2\xb7  NOTES"), false, false },
-        { 14.5f, 338.5f, 160, 172, u8 ("INPUT  \xc2\xb7  LEVEL"), false, false },
-        { 186.5f, 338.5f, 418, 172, "CORES", false, false },
-        { 616.5f, 338.5f, 210, 172, "OUTPUTS", false, false },
-        { 14.5f, 528.5f, 686, 106, u8 ("MODULATION  \xc2\xb7  ARRIVES IN MILESTONE 2"), false, true },
-        { 712.5f, 528.5f, 114, 106, "PRESETS", false, true } };
+        { 14.5f, 52.5f, 811, 96, u8 ("PEAKS  \xc2\xb7  LIVE"), true },
+        { 14.5f, 164.5f, 260, 162, u8 ("FREQUENCY  \xc2\xb7  Q"), false },
+        { 286.5f, 164.5f, 160, 162, "RADIATE", false },
+        { 458.5f, 164.5f, 190, 162, bangs(), false },
+        { 660.5f, 164.5f, 166, 162, u8 ("PING  \xc2\xb7  NOTES"), false },
+        { 14.5f, 338.5f, 160, 172, u8 ("INPUT  \xc2\xb7  LEVEL"), false },
+        { 186.5f, 338.5f, 418, 172, "CORES", false },
+        { 616.5f, 338.5f, 210, 172, "OUTPUTS", false },
+        { 14.5f, 528.5f, 686, 106, "MODULATION", false },
+        { 712.5f, 528.5f, 114, 106, "PRESETS", false } };
     for (const auto& f : frames)
     {
-        const float a = f.m2 ? dimAlpha : 1.0f;
-        g.setColour (gold().withMultipliedAlpha (a));
+        g.setColour (gold());
         g.drawRoundedRectangle (f.x, f.y, f.w, f.h, 10.0f, 0.9f);
         const float tw = widthOf (f.title, capsFont());
         const float tx = f.centred ? f.x + f.w * 0.5f - tw * 0.5f : f.x + 18.0f;
         g.setColour (panel());
         g.fillRect (tx - 6.0f, f.y - 5.0f, tw + 12.0f, 10.0f);
-        textIn (g, f.title, capsFont(), tx, f.y + 4.0f, goldText().withMultipliedAlpha (a), juce::Justification::centredLeft);
+        textIn (g, f.title, capsFont(), tx, f.y + 4.0f, goldText(), juce::Justification::centredLeft);
     }
 
     // The peaks strip: its box, the frequency grid and labels, the 0 dB line, the legend
@@ -382,10 +444,9 @@ void ModuquadPanel::paintBackdrop (juce::Graphics& g)
     // Knob arcs (7:30 round to 4:30) with a dot at each end (and the centre for the attenuverters), and their labels
     for (const auto& k : knobInfo())
     {
-        const float a = k.m2 ? dimAlpha : 1.0f;
         juce::Path arc;
         arc.addCentredArc (k.x, k.y, k.r, k.r, 0.0f, juce::degreesToRadians (-135.0f), juce::degreesToRadians (135.0f), true);
-        g.setColour (gold().withMultipliedAlpha (a));
+        g.setColour (gold());
         g.strokePath (arc, juce::PathStrokeType (0.9f));
         const float d = k.r * 0.70710678f;
         g.fillEllipse (k.x - d - 1.8f, k.y + d - 1.8f, 3.6f, 3.6f);
@@ -393,7 +454,7 @@ void ModuquadPanel::paintBackdrop (juce::Graphics& g)
         if (k.bipolar) g.fillEllipse (k.x - 1.5f, k.y - k.r - 1.5f, 3.0f, 3.0f);
         if (k.label == nullptr) continue;
         if (k.r > 20.0f) textIn (g, u8 (k.label), capsFont(), k.x, k.y + k.r + 21.0f, text(), juce::Justification::centred);
-        else             textIn (g, k.label, smallCaps(), k.x, k.y + k.r + 15.0f, text().withMultipliedAlpha (a), juce::Justification::centred);
+        else             textIn (g, k.label, smallCaps(), k.x, k.y + k.r + 15.0f, text(), juce::Justification::centred);
     }
 
     // Ping · Notes: the HIT lamp's label
@@ -456,19 +517,29 @@ void ModuquadPanel::paintBackdrop (juce::Graphics& g)
         textAt (g, "ALL FOUR SHARE ONE FREQUENCY AND ONE Q", 395.0f, 500.0f, muted(), 8.5f, juce::Justification::centred, false, 1.0f);
     }
 
-    // Modulation (milestone 2, dimmed): group titles, the divider, the target titles
+    // Modulation: the sources' group titles, the divider, the targets' titles and their meters' tracks
     {
-        const auto c = goldText().withMultipliedAlpha (dimAlpha);
-        textIn (g, "LFO 1", rowFont(), 30.0f, 552.0f, c, juce::Justification::centredLeft);
-        textIn (g, "LFO 2", rowFont(), 148.0f, 552.0f, c, juce::Justification::centredLeft);
-        textIn (g, "ENVELOPE", rowFont(), 266.0f, 552.0f, c, juce::Justification::centredLeft);
-        textIn (g, "FOLLOWER", rowFont(), 366.0f, 552.0f, c, juce::Justification::centredLeft);
-        g.setColour (gold().withMultipliedAlpha (dimAlpha * 0.7f));
-        g.fillRect (432.0f, 548.0f, 0.6f, 72.0f);
+        const auto c = goldText();
+        textIn (g, "LFO 1", rowFont(), 30.0f, kModTitleY, c, juce::Justification::centredLeft);
+        textIn (g, "LFO 2", rowFont(), 148.0f, kModTitleY, c, juce::Justification::centredLeft);
+        textIn (g, "ENVELOPE", rowFont(), 266.0f, kModTitleY, c, juce::Justification::centredLeft);
+        textIn (g, "FOLLOWER", rowFont(), kFollowTitleX, kModTitleY, c, juce::Justification::centredLeft);
+        g.setColour (gold().withMultipliedAlpha (0.7f));
+        g.fillRect (kModDivX, 544.0f, 0.6f, 80.0f);
         const char* targets[5] = { "LEVEL", "FREQ", "RAD L", "RAD R", "Q" };
-        for (int t = 0; t < 5; ++t) textIn (g, targets[t], rowFont(), 470.0f + 52.0f * (float) t, 552.0f, c, juce::Justification::centred);
-        textAt (g, "MILESTONE 2", 769.0f, 608.0f, muted().withMultipliedAlpha (dimAlpha), 9.0f, juce::Justification::centred, false, 1.0f);
+        for (int t = 0; t < 5; ++t)
+        {
+            textIn (g, targets[t], rowFont(), kTargetX[t], kModTitleY, c, juce::Justification::centred);
+            const float mx = kTargetX[t] + kMeterDX;
+            g.setColour (faint().withAlpha (0.6f));
+            g.fillRoundedRectangle (mx - 1.5f, kMeterTop, 3.0f, kMeterBottom - kMeterTop, 1.5f);
+            g.setColour (gold());
+            g.fillRect (mx - 2.5f, (kMeterTop + kMeterBottom) * 0.5f - 0.3f, 5.0f, 0.6f);      // the meter's zero
+        }
     }
+    // Presets: what a preset leaves alone
+    textAt (g, "KEEPS SNAP, SCALE,", kPresetX, 607.0f, muted(), 8.5f, juce::Justification::centred, false, 0.8f);
+    textAt (g, "KEY AND QUALITY", kPresetX, 619.0f, muted(), 8.5f, juce::Justification::centred, false, 0.8f);
 }
 
 // ------------------------------------------------------------------------------------------------ live drawing
@@ -580,8 +651,7 @@ void ModuquadPanel::paintOverChildren (juce::Graphics& g)
     {
         textAt (g, t, x, y, muted().withMultipliedAlpha (dimmed ? dimAlpha : 1.0f), size);
     };
-    const bool bangLive[2] = { shown.bangSource[0] >= mq::BangNotes && shown.bangSource[0] <= mq::BangSide,
-                               shown.bangSource[1] >= mq::BangNotes && shown.bangSource[1] <= mq::BangSide };
+    const bool bangLive[2] = { shown.bangSource[0] != mq::BangOff, shown.bangSource[1] != mq::BangOff };
     value (80.0f, 292.0f, freqText (shown.freq), false, 10.5f);
     value (204.0f, 292.0f, qText (shown.q), false, 10.5f);
     value (kRadLX, 292.0f, percentText (shown.radiateL), false, 10.5f);
@@ -624,6 +694,36 @@ void ModuquadPanel::paintOverChildren (juce::Graphics& g)
     meter (kMeterInX + 10.0f, 470.0f, 10, 8.0f, 5.5f, meterIn[1]);
     meter (kMeterOutX - 4.0f, 406.0f, 7, 7.0f, 5.0f, meterOut[0]);
     meter (kMeterOutX + 6.0f, 406.0f, 7, 7.0f, 5.0f, meterOut[1]);
+
+    // Modulation: the sources' values and lamps (an LFO's lamp lights in its upper half, so it blinks at its rate;
+    // the envelope's while it is up; the follower's while the input is above -24 dB), the targets' depths and meters
+    for (int k = 0; k < 2; ++k)
+    {
+        const float x = k == 0 ? kModRate1X : kModRate2X;
+        value (x, kModValueY, rateText (shown.lfoRate[k], shown.lfoSync[k]), ! sourceUsed[mq::ModLfo1 + k], 9.5f);
+        drawLamp (g, kSrcLampX[k], kSrcLampY, sourceUsed[mq::ModLfo1 + k] && eng.sourceNow (mq::ModLfo1 + k) > 0.0f, 2.6f);
+    }
+    value (280.0f, kModValueY, timeText (mq::envAttackMs (shown.envAttack)), ! sourceUsed[mq::ModEnv], 9.5f);
+    value (338.0f, kModValueY, timeText (mq::envDecayMs (shown.envDecay)), ! sourceUsed[mq::ModEnv], 9.5f);
+    value (kFollowX, kModValueY, timeText (mq::followMs (shown.followSpeed)), ! sourceUsed[mq::ModFollow], 9.5f);
+    drawLamp (g, kSrcLampX[2], kSrcLampY, sourceUsed[mq::ModEnv] && eng.sourceNow (mq::ModEnv) > 0.05f, 2.6f);
+    drawLamp (g, kSrcLampX[3], kSrcLampY, sourceUsed[mq::ModFollow] && eng.sourceNow (mq::ModFollow) > 0.5f, 2.6f);
+    for (int t = 0; t < mq::kNumModTargets; ++t)
+    {
+        const bool on = mq::modSourceOf (shown, t) != mq::ModOff;
+        value (kTargetX[t], kDepthValueY, depthText (shown.modDepth[t]), ! on, 9.0f);
+        const float m = juce::jlimit (-1.0f, 1.0f, eng.modNow (t));
+        if (on && std::fabs (m) > 0.004f)
+        {
+            const float mid = (kMeterTop + kMeterBottom) * 0.5f, len = m * (kMeterBottom - kMeterTop) * 0.5f;
+            g.setColour (text().withAlpha (0.85f));
+            g.fillRect (kTargetX[t] + kMeterDX - 1.0f, len > 0.0f ? mid - len : mid, 2.0f, std::fabs (len));
+        }
+    }
+
+    // Presets: the full name of the one chosen
+    textAt (g, mq::presets::kInfo[juce::jlimit (0, mq::presets::kNumPresets - 1, proc.getCurrentProgram())].name, kPresetX, 586.0f,
+            text(), 9.0f, juce::Justification::centred, false, 0.3f);
 }
 
 // ================================================================================================ editor

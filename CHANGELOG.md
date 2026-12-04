@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0 (milestone 2)
+
+- Modulation, the module's CV inputs built in: five targets (Level, Frequency, Radiate L, Radiate R, Q), each with a
+  source menu and a depth (attenuverter). Sources: LFO 1 and LFO 2 (0.01 to 20 Hz, or synced to Logic's tempo and bar,
+  8 bars to 1/32; seven band-limited shapes), Envelope (attack, decay; started by notes, as high as their velocity),
+  Follower (the input's level; speed), Note sine (a sine at the last note), Feedback (the right side's output: the
+  manual's Feedback Distortion patch), Side chain. Radiate R's "Same as Rad L" follows Rad L's source with its own
+  depth (the module's normalling). Audio sources are worked out at the oversampled rate.
+- The !!¡¡ inputs' new sources: LFO 1, LFO 2, Envelope, Follower.
+- 13 factory presets (Logic's preset menu and the panel's), level matched to the dry input with pink noise, a drum loop
+  and a bass line, including the manual's Pings, Feedback Distortion, Spectral Crossfader and Transient Resonator. No
+  preset changes Pitch Snap, Scale, Key or Quality. The chosen preset is saved with the project.
+- The panel's Modulation and Presets sections are live: source lamps, the targets' live meters, values, the preset's
+  name. Their knobs are dimmed while they do nothing (a depth with its source Off, a source nothing uses).
+- With every modulation Off the sound is exactly the 0.1.1 sound (proved against a frozen copy of the 0.1.1 engine).
+- Same 43 controls (ids, order, ranges, defaults, menus): nothing added, renamed, reordered or re-ranged.
+
 ## 0.1.1 (milestone 1 fix)
 
 - Q rings much longer. In 0.1.0 a ping at 1.2 kHz died away in about 0.09 s at 2:00 and 0.7 s at full, so turning

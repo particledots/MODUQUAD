@@ -33,7 +33,7 @@ jobs:
           # ctest -V puts "1: " in front of every line the test prints; the patterns allow it and the annotations drop it.
           echo "::notice::ENGINE-TEST: $(grep -h 'engine tests:' engine-test.log | head -n 1 | sed -E 's/^[0-9]+: //')"
           echo "::notice::ENGINE-CPU: $(grep -h 'CPU:' engine-test.log | head -n 1 | sed -E 's/^[0-9]+: //')"
-          grep -hE "^([0-9]+: )?(shapes:|key tracking:|ring at|resonance at|cutoff sweep|aliasing|held random|switches flipped)" engine-test.log \
+          grep -hE "^([0-9]+: )?(shapes:|key tracking:|ring at|resonance at|cutoff sweep|aliasing|held random|switches flipped|modulation Off|LFO |envelope:|feedback distortion|square LFO|presets:)" engine-test.log \
             | sed -E 's/^[0-9]+: //' | while IFS= read -r line; do echo "::notice::ENGINE-TEST: $line"; done
 
   plugin-check:
@@ -59,7 +59,7 @@ jobs:
             exit 1
           fi
           echo "::notice::PLUGIN-CHECK: $(grep -h 'plugin checks:' plugin-check.log | head -n 1)"
-          grep -hE "^(title|control list|first load|panel texts|drawing|heavy automation|plugin cpu)" plugin-check.log | while IFS= read -r line; do echo "::notice::PLUGIN-CHECK: $line"; done
+          grep -hE "^(title|control list|first load|panel texts|drawing|heavy automation|plugin cpu|tempo)" plugin-check.log | while IFS= read -r line; do echo "::notice::PLUGIN-CHECK: $line"; done
 
       - name: Pictures of the panel
         run: |
