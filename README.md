@@ -8,7 +8,7 @@ video, were used only to understand what the controls do.
 In Logic: **Audio Units > particledots > MODUQUAD** (Audio FX slot), or **AU MIDI-controlled Effects > particledots >
 MODUQUAD** (instrument slot of a Software Instrument track).
 
-Status: **milestone 1 (0.1.1: longer Q rings) built, waiting for the Logic retest.** The 0.1.0 Logic test passed except one step: at Q 2:00 the filters did not keep ringing when Level was turned down.
+Status: **milestone 1 finished (0.1.1), tested in Logic on both Macs.** Next: milestone 2 (modulation and presets).
 
 ## The panel
 
@@ -175,4 +175,12 @@ Open Font License, `plugin/Fonts/OFL-Marcellus.txt`), both built into the plugin
 
 ## Test results
 
-(Milestone 1: waiting for the Logic test.)
+**Milestone 1 (0.1.0 and 0.1.1), 2026-12-04: works.**
+
+- 0.1.0 on the M4 Mac mini (macOS Tahoe, Logic Pro 11.2.2) and the Intel Mac (macOS 12.7.8, Logic Pro 10.7.8): the
+  panel, filtering, Radiate, the four types, Mono, MIDI pings, Quality, Zoom, and saving and reopening a project all
+  worked. One step failed: with Q at about 2:00, turning Level down left no audible ringing (the Q curve gave rings of
+  only about 0.09 s at 2:00 at 1.2 kHz).
+- 0.1.1 (Q curve retuned, run 47410017187) on the Intel Mac: the ring after Level is turned down at Q 2:00 and at full
+  Q, a smooth rise of resonance from 9:00 to full (no jumps, crackles or runaway), and MIDI pings at 12:00, 2:00 and
+  full (longer as Q rises, in tune): all work.

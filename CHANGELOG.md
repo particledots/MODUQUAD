@@ -10,7 +10,8 @@
   time at 2:00 and at full, and the failed Logic step (Level turned down at Q 2:00 while noise plays: still ringing).
 - Nothing else changed: same 43 controls (ids, ranges, defaults), same panel.
 
-Logic test: waiting.
+Logic test (Intel Mac, Logic Pro 10.7.8, 2026-12-04): works. The ring after Level is turned down at Q 2:00 and at
+full, the resonance rising smoothly across the Q knob, and MIDI pings at 12:00, 2:00 and full, in tune.
 
 ## 0.1.0 (milestone 1)
 
@@ -29,4 +30,5 @@ First build.
 - All 43 controls fixed for good (`check/golden/layout-0.1.0.txt`).
 - Engine self-test, plugin-layer check with panel pictures, AU + VST3 build with auval and pluginval as hard gates.
 
-Logic test: waiting.
+Logic test (both Macs, 2026-12-04): everything worked except one step, the ring after Level is turned down at Q
+2:00 (fixed in 0.1.1).
