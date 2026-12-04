@@ -133,7 +133,8 @@ GitHub Actions builds everything; nothing is compiled on a Mac by hand. Every pu
   samples and held settings with notes at 44.1 to 192 kHz (finite and bounded); cutoff sweeps at full Q; every switch
   flipped on a low sine (no clicks); Quality switching (no clicks, the same latency); silence in, silence out; aliasing
   at each Quality; the first-load sound; **CPU, with a hard limit: 2x under 10%, 4x under 15%, 8x under 30% of one core
-  at 48 kHz** (the run's ENGINE-CPU line gives the numbers).
+  at 48 kHz** (the run's ENGINE-CPU line gives the numbers; worst case on the build machine in 0.1.0: 2x 3.6%, 4x 6.2%,
+  8x 11.4%).
 - **Plugin-layer check** (`check/`, `ModuquadCheck`): the control list against the stored 0.1.0 list, plain ids,
   saved projects (this version and every earlier one, missing controls getting defaults), the first-load sound, hosting
   like Logic (mono, stereo, mono-to-stereo, 44.1 to 192 kHz, odd block sizes, notes, bypass, a new sample rate), the

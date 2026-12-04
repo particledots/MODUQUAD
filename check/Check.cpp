@@ -164,6 +164,14 @@ static double amplitudeAt (const std::vector<float>& v, size_t a, size_t b, doub
 
 // ------------------------------------------------------------------------------------------------ 1. the control list
 
+// A value written the same on every computer (4 decimals; the last float digit and "-0" differ between compilers).
+static juce::String tidy (float v)
+{
+    double r = std::round ((double) v * 10000.0) / 10000.0;
+    if (r == 0.0) r = 0.0;
+    return juce::String (r, 4);
+}
+
 static juce::StringArray dumpLayout (Proc& proc)
 {
     juce::StringArray lines;
@@ -174,7 +182,7 @@ static juce::StringArray dumpLayout (Proc& proc)
         juce::String line;
         line << i++ << " " << p->paramID << " v" << p->getVersionHint() << " | " << p->getName (100)
              << " | range " << juce::String (r.start, 4) << ".." << juce::String (r.end, 4) << " step " << juce::String (r.interval, 4)
-             << " | default " << juce::String (p->convertFrom0to1 (p->getDefaultValue()), 6);
+             << " | default " << tidy (p->convertFrom0to1 (p->getDefaultValue()));
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p)) line << " | choices " << c->choices.joinIntoString (";");
         if (dynamic_cast<juce::AudioParameterBool*> (p) != nullptr) line << " | switch";
         lines.add (line);
