@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1 (milestone 1 fix)
+
+- Q rings much longer. In 0.1.0 a ping at 1.2 kHz died away in about 0.09 s at 2:00 and 0.7 s at full, so turning
+  Level down left no audible ring. Now (to 60 dB down, at 1.2 kHz): about 0.06 s at 12:00, 0.4 s at 1:00, 1.5 s at
+  2:00, 3.5 s at 3:00, 5.6 s at full (Q 4500, was 400). Up to the default (about 10:40) the curve is unchanged, so the
+  first-load sound is the same. Still no self-oscillation, and loud resonance is still held back.
+- Engine self-test: the Q curve up to the default checked against a frozen copy of 0.1.0's, Q always rising, the ring
+  time at 2:00 and at full, and the failed Logic step (Level turned down at Q 2:00 while noise plays: still ringing).
+- Nothing else changed: same 43 controls (ids, ranges, defaults), same panel.
+
+Logic test: waiting.
+
 ## 0.1.0 (milestone 1)
 
 First build.

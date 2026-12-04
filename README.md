@@ -8,7 +8,7 @@ video, were used only to understand what the controls do.
 In Logic: **Audio Units > particledots > MODUQUAD** (Audio FX slot), or **AU MIDI-controlled Effects > particledots >
 MODUQUAD** (instrument slot of a Software Instrument track).
 
-Status: **milestone 1 (0.1.0) built, waiting for the Logic test.**
+Status: **milestone 1 (0.1.1: longer Q rings) built, waiting for the Logic retest.** The 0.1.0 Logic test passed except one step: at Q 2:00 the filters did not keep ringing when Level was turned down.
 
 ## The panel
 
@@ -69,7 +69,7 @@ R in ─┘   (Mono: both get L+R)            └─► L2 ─┘               
 | Input | **Stereo**: left in feeds L1 and L2, right in feeds R1 and R2. **Mono**: both pairs get the average of the two (like patching only the module's left input). |
 | Level | An exponential VCA **before** the filters (as on the module). 0 = silent, about 70% = 0 dB, full = +18 dB, which drives the filters into a soft tanh saturation. With high Q, a quiet input gives a resonance stronger than itself. The filters keep ringing when Level is turned down. |
 | Frequency | 20 Hz to 20 kHz, all four cores. |
-| Q | The resonance, made the QPAS way: the band-pass is fed back into the filters' input. At 9:00 there is no peak; to the left the peaks dip ("negative resonance"); to the right they rise (the read-out is the peak height). It never self-oscillates: with nothing coming in it is silent at any setting; at full it rings for seconds (about 4 s at 200 Hz). A loud resonance is held back softly, so it stays bounded. |
+| Q | The resonance, made the QPAS way: the band-pass is fed back into the filters' input. At 9:00 there is no peak; to the left the peaks dip ("negative resonance"); to the right they rise (the read-out is the peak height). It never self-oscillates: with nothing coming in it is silent at any setting; a ping at 1.2 kHz rings (to 60 dB down) about 1.5 s at 2:00 and 5.6 s at full, longer at lower frequencies (about 6 times as long at 200 Hz). Up to the default the curve is the same as in 0.1.0; above it, it rises much further (0.1.1). A loud resonance is held back softly, so it stays bounded. |
 | Radiate L / R | Fully left: the pair sits on Frequency. Turning it moves the lower core down and the upper core up by the same amount, up to 2 octaves each (4 apart), finer at the start. |
 | !!¡¡ 1 / 2 | Two "wild card" inputs, our own design after the loopop review and the manual. Each has a **source** (Off, Notes, Input, Side chain; LFO 1, LFO 2, Envelope, Follower arrive in milestone 2) and an **Amount** knob. When its signal rises past about 30% of full scale (or on each note, with Notes), a 70 ms decay envelope lifts the cutoff of its two cores, up to 3 octaves times Amount, and as high as the signal rose quickly (a gate or drum hit: fully; a slow rise: barely; a note: its velocity); its two cores also get a small ping. **!!¡¡ 1 acts on the lower peaks (L1, R1), !!¡¡ 2 on the upper peaks (L2, R2).** While its signal is up, !!¡¡ 1 also drives all four cores harder (gentle accent) and !!¡¡ 2 folds them (harsher, with sidebands when its signal is audio). Feed it a trigger stream for kicks and accents, audio for rough, vocal or crushed sounds. |
 | Notes ping | Every MIDI note pings all four cores (a short smooth pulse into them, as a trigger into the module's input would). **Level** sets how hard (with velocity), **Length** the pulse's length (short = bright click, long = soft thump). Higher Q rings longer. The HIT lamp flashes on each ping. |
@@ -125,7 +125,7 @@ GitHub Actions builds everything; nothing is compiled on a Mac by hand. Every pu
   -3 dB point; Smile Pass flat away from the peaks, a dip at low Q, a peak at high Q, an even level across a cutoff sweep
   on pink noise; the peak height following Q; ping tuning within 5 cents at 44.1 to 192 kHz from 110 Hz to 6 kHz; key
   tracking to the cent; Snap and Scale; Radiate's peak positions (Radiate L moving only the left pair, heard in the
-  output); no self-oscillation at full Q in any type; the ring at full Q and its dying away; a loud resonance staying
+  output); no self-oscillation at full Q in any type; the Q curve up to the default unchanged from 0.1.0 and always rising; how long a ping rings at 1.2 kHz at 2:00 (1 to 2.5 s) and at full (4 to 10 s), and its dying away; noise at Q 2:00 with Level turned down still ringing 0.5 s and 1 s later; a loud resonance staying
   bounded; Level (silence at 0, unity, the exponential curve, the drive's harmonics); Stereo / Mono input; the output
   types, Mono, and Mono not with SP; Mix 0 = the dry sound lined up; the side chain taking over; !!¡¡ 1 and 2 each
   moving only their own two cores, the jump decaying, velocity setting its height, a sharp gate against a slow rise,

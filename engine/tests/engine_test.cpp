@@ -166,11 +166,10 @@ static std::unique_ptr<Engine> make (const Params& p, double sr)
 }
 
 // Steady gain (dB) of a quiet sine through the engine, left side.
-static double gainAt (const Params& p, double sr, double hz, bool right = false)
+static double gainAt (const Params& p, double sr, double hz, bool right = false, float amp = 0.02f)
 {
     auto e = make (p, sr);
     Out o;
-    const float amp = 0.02f;
     run (*e, sr, 0.6, sine (sr, hz, amp), o);
     const auto& v = right ? o.r : o.l;
     return db (amplitudeAt (v, (size_t) (0.3 * sr), (size_t) (0.6 * sr), hz, sr) / amp);
@@ -210,13 +209,28 @@ static void testShapes()
     std::printf ("shapes: LP -3 dB point %.2f, slope %.1f dB/oct; HP %.2f, %.1f; SP dip %.1f dB, peak %.1f dB\n",
                  lpAt, lpHigh8 - lpHigh, hpAt, hpLow8 - hpLow, spDip, spPeak);
 
-    // Q: the peak height follows the knob (quiet signal: the feedback limit not reached)
+    // Q curve (0.1.1): from fully left up to the default it is exactly the 0.1.0 curve (a frozen copy below), and above
+    // it Q always rises, to the top
+    {
+        auto q010 = [] (float v)                                        // 0.1.0's qValue, frozen
+        {
+            if (v >= 1.0f / 6.0f) return 0.70710678f * std::pow (400.0f / 0.70710678f, (v - 1.0f / 6.0f) / (5.0f / 6.0f));
+            return 0.25f * std::pow (0.70710678f / 0.25f, v / (1.0f / 6.0f));
+        };
+        double worst = 0.0;
+        for (int i = 0; i <= 350; ++i) worst = std::max (worst, (double) std::fabs (std::log2 (qValue (i / 1000.0f) / q010 (i / 1000.0f))));
+        CHECK (worst < 1.0e-5, "Q curve up to the default (0.35) unchanged from 0.1.0 (largest difference %.1e octaves)", worst);
+        bool rises = true;
+        for (int i = 1; i <= 10000; ++i) if (qValue (i / 10000.0f) <= qValue ((i - 1) / 10000.0f)) rises = false;
+        CHECK (rises && std::fabs (qValue (1.0f) - kQMax) < 0.01f, "Q rises all the way, to %.0f at full", qValue (1.0f));
+    }
+    // Q: the peak height follows the knob (very quiet signal: the feedback limit not reached)
     p.outLeft = TypeLP;
     for (float q : { 0.0f, 0.35f, 0.5f })
     {
         p.q = q;
         const double want = 20.0 * std::log10 (qValue (q));
-        const double got = gainAt (p, sr, f);
+        const double got = gainAt (p, sr, f, false, 0.0002f);
         CHECK (std::fabs (got - want) < 0.6, "Q knob %.2f: LP at the cutoff %.2f dB, expected %.2f", q, got, want);
     }
 }
@@ -318,26 +332,58 @@ static void testResonance()
         run (*e, sr, 3.0, silence(), o);
         CHECK (peak (o.l) == 0.0 && peak (o.r) == 0.0, "full Q, type %d, no input: silence (no self-oscillation)", t);
     }
-    // At full Q a ping rings a long time, then dies away completely
+    // How long a ping rings (to 60 dB below its peak) at 1.2 kHz: about 1-2 s at 2:00 on the knob (0.722, the knob turns
+    // 270 degrees), several seconds at full Q; and then it dies away completely
+    {
+        auto ringTime = [&] (float q, double seconds, double& tail)
+        {
+            Params p = plain();
+            p.q = q;
+            p.keyTrack = false;
+            p.freq = freqKnobFor (1200.0f);
+            p.ping = true;
+            p.level = 0.0f;
+            auto e = make (p, sr);
+            e->noteOn (60, 1.0f);
+            Out o;
+            run (*e, sr, seconds, silence(), o);
+            const double start = peak (o.l, 0, (size_t) (0.2 * sr));
+            size_t t60 = 0;
+            for (size_t i = (size_t) (0.02 * sr); i + 480 <= o.l.size(); i += 480)
+                if (peak (o.l, i, i + 480) < start * 1.0e-3) { t60 = i; break; }
+            tail = peak (o.l, o.l.size() - (size_t) (0.5 * sr)) / start;
+            return t60 == 0 ? seconds : (double) t60 / sr;
+        };
+        double tail2 = 0.0, tailFull = 0.0;
+        const double at2 = ringTime (0.5f + 60.0f / 270.0f, 10.0, tail2);
+        const double full = ringTime (1.0f, 30.0, tailFull);
+        CHECK (at2 > 1.0 && at2 < 2.5, "Q at 2:00, 1.2 kHz: a ping rings for %.2f s before falling 60 dB (want 1 to 2.5 s)", at2);
+        CHECK (full > 4.0 && full < 10.0, "full Q, 1.2 kHz: a ping rings for %.2f s before falling 60 dB (want 4 to 10 s)", full);
+        CHECK (tailFull < 1.0e-5, "full Q: and then dies away (%.2e of its peak after 30 s)", tailFull);
+        std::printf ("ring at 1.2 kHz to -60 dB: Q at 2:00 %.2f s, full Q %.2f s (after 30 s: %.1f dB)\n", at2, full, db (tailFull));
+    }
+    // The Logic test that failed in 0.1.0: noise playing, Q at 2:00, Level turned down -> the filters keep ringing
     {
         Params p = plain();
-        p.q = 1.0f;
+        p.q = 0.5f + 60.0f / 270.0f;
         p.keyTrack = false;
-        p.freq = freqKnobFor (200.0f);
-        p.ping = true;
-        p.level = 0.0f;
+        p.freq = freqKnobFor (1200.0f);
+        p.ping = false;
         auto e = make (p, sr);
-        e->noteOn (60, 1.0f);
         Out o;
-        run (*e, sr, 40.0, silence(), o);
-        const double start = peak (o.l, 0, (size_t) (0.2 * sr));
-        size_t t60 = 0;
-        for (size_t i = (size_t) (0.2 * sr); i < o.l.size(); i += 480)
-            if (peak (o.l, i, i + 480) < start * 1.0e-3) { t60 = i; break; }
-        const double secs = (double) t60 / sr;
-        CHECK (secs > 3.0, "full Q at 200 Hz: a ping rings for %.1f s before falling 60 dB", secs);
-        CHECK (peak (o.l, (size_t) (35.0 * sr)) < start * 1.0e-5, "and then dies away (%.2e)", peak (o.l, (size_t) (35.0 * sr)));
-        std::printf ("ring at full Q, 200 Hz: %.1f s to -60 dB\n", secs);
+        const double off = 1.0;
+        bool down = false;
+        run (*e, sr, 4.0, noise (9, 0.25f), o, 256, [&] (long pos)
+        {
+            if (! down && pos >= (long) (off * sr)) { p.level = 0.0f; e->setParams (p); down = true; }
+        });
+        const double before = peak (o.l, (size_t) (0.5 * sr), (size_t) (off * sr));
+        const double half = peak (o.l, (size_t) ((off + 0.5) * sr), (size_t) ((off + 0.6) * sr));
+        const double one = peak (o.l, (size_t) ((off + 1.0) * sr), (size_t) ((off + 1.1) * sr));
+        CHECK (db (half / before) > -35.0, "Q at 2:00, Level turned down: still ringing 0.5 s later (%.1f dB)", db (half / before));
+        CHECK (db (one / before) > -60.0, "Q at 2:00, Level turned down: still audible 1 s later (%.1f dB)", db (one / before));
+        CHECK (peak (o.l, (size_t) (3.5 * sr)) < before, "and fading (%.1f dB after 2.5 s)", db (peak (o.l, (size_t) (3.5 * sr)) / before));
+        std::printf ("ring at Q 2:00 after Level down, 1.2 kHz: %.1f dB at 0.5 s, %.1f dB at 1 s\n", db (half / before), db (one / before));
     }
     // A loud input near the cutoff at full Q stays bounded (the feedback limit), a quiet one makes a stronger resonance
     {

@@ -51,16 +51,44 @@ namespace mq
     inline float freqKnobFor (float hz) { return std::log (std::clamp (hz, kFreqMinHz, kFreqMaxHz) / kFreqMinHz) / std::log (1000.0f); }
 
     // Q (0..1). The filters' resonance comes from feeding their band-pass back into their input. The knob sets the
-    // resonance of a quiet signal: at 9:00 (1/6 of the travel) there is no peak (Butterworth, Q 0.707); to the left the
-    // peaks dip below the rest ("negative resonance", down to Q 0.25); to the right they rise to Q 400 at full.
-    // It never self-oscillates: loud resonance is held back by a soft limit in the feedback (see Engine.h).
+    // resonance of a quiet signal: at 9:00 (1/6 of the travel; the knob turns 270 degrees) there is no peak (Butterworth,
+    // Q 0.707); to the left the peaks dip below the rest ("negative resonance", down to Q 0.25); to the right they rise
+    // to Q 4500 at full. It never self-oscillates: loud resonance is held back by a soft limit in the feedback (Engine.h).
+    //
+    // 0.1.1: from 9:00 up to the default (0.35, peaks about +12 dB) the curve is the 0.1.0 one, unchanged. Above it the
+    // curve now rises much further (0.1.0 went in a straight line to Q 400, and the rings were far too short), through
+    // the points below, joined smoothly (a monotone cubic in octaves of Q, so it always rises and has no corners).
+    // A ping at 1.2 kHz then rings, to 60 dB down: about 0.06 s at 12:00, 0.4 s at 1:00, 1.5 s at 2:00, 3.5 s at 3:00 and
+    // 5.6 s at full. A ring lasts longer the lower the frequency (6 times as long at 200 Hz).
     inline constexpr float kQZeroAt = 1.0f / 6.0f;
-    inline constexpr float kQMin = 0.25f, kQZero = 0.70710678f, kQMax = 400.0f;
+    inline constexpr float kQMin = 0.25f, kQZero = 0.70710678f, kQMax = 4500.0f;
+    inline constexpr float kQLineTop = 400.0f;        // the 0.1.0 line, kept from 9:00 up to the default
+    inline constexpr int kQPoints = 6;
+    inline constexpr float kQPointAt[kQPoints] = { 0.35f, 0.5f, 0.6111111f, 0.7222222f, 0.8333333f, 1.0f };  // default, 12:00 .. 3:00, full
+    inline constexpr float kQPointQ[kQPoints]  = { 0.0f,  40.0f, 300.0f, 1200.0f, 2800.0f, kQMax };         // [0]: from the line
+
+    inline float qLine (float v) { return kQZero * std::pow (kQLineTop / kQZero, (v - kQZeroAt) / (1.0f - kQZeroAt)); }
+
     inline float qValue (float v)
     {
         v = std::clamp (v, 0.0f, 1.0f);
-        if (v >= kQZeroAt) return kQZero * std::pow (kQMax / kQZero, (v - kQZeroAt) / (1.0f - kQZeroAt));
-        return kQMin * std::pow (kQZero / kQMin, v / kQZeroAt);
+        if (v < kQZeroAt) return kQMin * std::pow (kQZero / kQMin, v / kQZeroAt);
+        if (v <= kQPointAt[0]) return qLine (v);
+
+        // the points in octaves of Q, and their slopes (Fritsch-Carlson: never overshoots, so Q always rises with the knob)
+        float y[kQPoints], d[kQPoints - 1], m[kQPoints];
+        for (int i = 0; i < kQPoints; ++i) y[i] = std::log2 (i == 0 ? qLine (kQPointAt[0]) : kQPointQ[i]);
+        for (int i = 0; i < kQPoints - 1; ++i) d[i] = (y[i + 1] - y[i]) / (kQPointAt[i + 1] - kQPointAt[i]);
+        m[0] = std::log2 (kQLineTop / kQZero) / (1.0f - kQZeroAt);           // the line's own slope: a smooth join
+        for (int i = 1; i < kQPoints - 1; ++i) m[i] = 2.0f / (1.0f / d[i - 1] + 1.0f / d[i]);
+        m[kQPoints - 1] = 0.5f * d[kQPoints - 2];                            // levelling off towards full
+        int i = 0;
+        while (i < kQPoints - 2 && v > kQPointAt[i + 1]) ++i;
+        const float h = kQPointAt[i + 1] - kQPointAt[i], u = (v - kQPointAt[i]) / h;
+        const float u2 = u * u, u3 = u2 * u;
+        const float l2q = (2.0f * u3 - 3.0f * u2 + 1.0f) * y[i] + (u3 - 2.0f * u2 + u) * h * m[i]
+                        + (3.0f * u2 - 2.0f * u3) * y[i + 1] + (u3 - u2) * h * m[i + 1];
+        return std::exp2 (l2q);
     }
     // The peak's height compared with no resonance (dB): 0 at 9:00, negative to the left. What the panel and Logic show.
     inline float qPeakDb (float v) { return 20.0f * std::log10 (qValue (v) / kQZero); }
