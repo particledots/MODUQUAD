@@ -1,0 +1,235 @@
+name: Build MODUQUAD
+
+# Runs automatically every time code is pushed, and can also be started by hand
+# from the Actions tab ("Run workflow").
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine-test:
+    name: Engine self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the engine test
+        run: |
+          set +e
+          ( cmake -S . -B build-test -DMODUQUAD_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release \
+            && cmake --build build-test -j 4 \
+            && ctest --test-dir build-test --output-on-failure -V ) > engine-test.log 2>&1
+          code=$?
+          tail -n 40 engine-test.log
+          # Result is also written as annotations (shown on the run page and readable through the API).
+          if [ $code -ne 0 ]; then
+            echo "::error::ENGINE-TEST: failed (exit code $code)"
+            grep -E "error|FAIL|engine tests:" engine-test.log | head -15 | while IFS= read -r line; do echo "::error::ENGINE-TEST: $line"; done
+            exit 1
+          fi
+          # ctest -V puts "1: " in front of every line the test prints; the patterns allow it and the annotations drop it.
+          echo "::notice::ENGINE-TEST: $(grep -h 'engine tests:' engine-test.log | head -n 1 | sed -E 's/^[0-9]+: //')"
+          echo "::notice::ENGINE-CPU: $(grep -h 'CPU:' engine-test.log | head -n 1 | sed -E 's/^[0-9]+: //')"
+          grep -hE "^([0-9]+: )?(shapes:|key tracking:|ring at|resonance at|cutoff sweep|aliasing|held random|switches flipped)" engine-test.log \
+            | sed -E 's/^[0-9]+: //' | while IFS= read -r line; do echo "::notice::ENGINE-TEST: $line"; done
+
+  plugin-check:
+    name: Plugin-layer check (no host)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run ModuquadCheck
+        run: |
+          set +e
+          ( sudo apt-get update \
+            && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev \
+                 libfreetype-dev libfontconfig1-dev libgl1-mesa-dev \
+            && cmake -S . -B build-check -DMODUQUAD_BUILD_PLUGIN=OFF -DMODUQUAD_BUILD_CHECK=ON -DCMAKE_BUILD_TYPE=Release \
+            && cmake --build build-check --target ModuquadCheck -j 4 \
+            && BIN=$(find build-check -type f -name ModuquadCheck -perm -u+x | head -n 1) \
+            && echo "running $BIN" && "$BIN" ) > plugin-check.log 2>&1
+          code=$?
+          tail -n 30 plugin-check.log
+          if [ $code -ne 0 ]; then
+            echo "::error::PLUGIN-CHECK: failed (exit code $code)"
+            grep -E "error|FAIL|plugin checks:" plugin-check.log | head -15 | while IFS= read -r line; do echo "::error::PLUGIN-CHECK: $line"; done
+            exit 1
+          fi
+          echo "::notice::PLUGIN-CHECK: $(grep -h 'plugin checks:' plugin-check.log | head -n 1)"
+          grep -hE "^(title|control list|first load|panel texts|drawing|heavy automation|plugin cpu)" plugin-check.log | while IFS= read -r line; do echo "::notice::PLUGIN-CHECK: $line"; done
+
+      - name: Pictures of the panel
+        run: |
+          BIN=$(find build-check -type f -name ModuquadCheck -perm -u+x | head -n 1)
+          "$BIN" --snapshot panel-pictures
+          ls -l panel-pictures
+
+      - name: Upload the panel pictures
+        uses: actions/upload-artifact@v4
+        with:
+          name: panel-pictures
+          path: panel-pictures
+          if-no-files-found: error
+
+  build-macos:
+    name: Build AU + VST3 (macOS)
+    runs-on: macos-26     # Apple silicon runner
+    permissions:
+      contents: write     # only to put the finished package into a private draft release (last step)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          set +e
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > configure.log 2>&1; code=$?
+          tail -n 20 configure.log
+          if [ $code -ne 0 ]; then
+            echo "::error::CONFIGURE: failed (exit code $code)"
+            grep -iE "error" configure.log | head -10 | while IFS= read -r line; do echo "::error::CONFIGURE: $line"; done
+            exit 1
+          fi
+
+      - name: Build AU and VST3
+        run: |
+          set +e
+          cmake --build build --config Release --target Moduquad_AU Moduquad_VST3 -j 4 > build.log 2>&1; code=$?
+          tail -n 30 build.log
+          if [ $code -ne 0 ]; then
+            echo "::error::BUILD: failed (exit code $code)"
+            grep -E "error:|Error " build.log | head -15 | while IFS= read -r line; do echo "::error::BUILD: $line"; done
+            exit 1
+          fi
+          echo "::notice::BUILD: AU and VST3 compiled"
+
+      - name: Locate the built plugins
+        id: find
+        run: |
+          AU=$(find build -type d -name "MODUQUAD.component" | head -n 1)
+          VST3=$(find build -type d -name "MODUQUAD.vst3" | head -n 1)
+          echo "AU:   $AU"
+          echo "VST3: $VST3"
+          test -n "$AU"   || { echo "AU bundle not found";   exit 1; }
+          test -n "$VST3" || { echo "VST3 bundle not found"; exit 1; }
+          echo "au=$AU"     >> "$GITHUB_OUTPUT"
+          echo "vst3=$VST3" >> "$GITHUB_OUTPUT"
+
+      - name: Check the build is universal (Apple Silicon + Intel)
+        run: |
+          for b in "${{ steps.find.outputs.au }}/Contents/MacOS/MODUQUAD" "${{ steps.find.outputs.vst3 }}/Contents/MacOS/MODUQUAD"; do
+            archs=$(lipo -archs "$b"); echo "$b: $archs"
+            echo "$archs" | grep -q x86_64 && echo "$archs" | grep -q arm64 || { echo "::error::LIPO: $b is not universal ($archs)"; exit 1; }
+          done
+
+      - name: Sign (ad-hoc, so Apple Silicon Macs will load it)
+        run: |
+          for b in "${{ steps.find.outputs.au }}" "${{ steps.find.outputs.vst3 }}"; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --deep --strict --verbose=2 "$b"
+          done
+
+      # Apple's AU validator is a hard gate: if it does not succeed, the build is red.
+      - name: Apple's AU validator (auval)
+        run: |
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R "${{ steps.find.outputs.au }}" "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          # MODUQUAD is a MIDI-controlled effect (aumf): Logic lists it in Audio FX slots and in the instrument slot.
+          auval -v aumf Mqud Pdot > auval.log 2>&1; code=$?
+          tail -n 20 auval.log
+          if grep -q "AU VALIDATION SUCCEEDED" auval.log; then
+            echo "::notice::AUVAL: AU VALIDATION SUCCEEDED"
+          else
+            echo "::error::AUVAL: did not succeed (auval exit code $code)"
+            grep -iE "fail|error|cannot|not found" auval.log | head -8 | while IFS= read -r line; do echo "::error::AUVAL: $line"; done
+            exit 1
+          fi
+
+      # pluginval (Tracktion's open-source plugin validator) checks the AU and the VST3 the way hosts use them: loading,
+      # parameters, saving and restoring state, different buffer sizes and sample rates. Also a hard gate here.
+      - name: pluginval (AU and VST3)
+        timeout-minutes: 25
+        run: |
+          set +e
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q -o pluginval.zip -d pluginval-bin
+          PV="$(find pluginval-bin -type f -name pluginval -perm -u+x | head -n 1)"
+          echo "pluginval binary: $PV"
+          test -n "$PV" || { echo "::error::PLUGINVAL: could not download pluginval"; exit 1; }
+          "$PV" --version 2>&1 | head -n 1 | while IFS= read -r line; do echo "::notice::PLUGINVAL version: $line"; done
+          failed=0
+          for kind in AU VST3; do
+            if [ "$kind" = "AU" ]; then TARGET="$HOME/Library/Audio/Plug-Ins/Components/MODUQUAD.component"; else TARGET="${{ steps.find.outputs.vst3 }}"; fi
+            "$PV" --strictness-level 5 "$TARGET" > "pluginval-$kind.log" 2>&1; code=$?
+            tail -n 25 "pluginval-$kind.log"
+            if [ $code -eq 0 ]; then
+              echo "::notice::PLUGINVAL $kind: passed at strictness level 5"
+            else
+              echo "::error::PLUGINVAL $kind: failed (exit code $code)"
+              grep -iE "fail|error|crash|assert" "pluginval-$kind.log" | head -12 | while IFS= read -r line; do echo "::error::PLUGINVAL $kind: $line"; done
+              failed=1
+            fi
+          done
+          exit $failed
+
+      - name: Package
+        run: |
+          mkdir -p MODUQUAD-macOS
+          cp -R "${{ steps.find.outputs.au }}"   MODUQUAD-macOS/
+          cp -R "${{ steps.find.outputs.vst3 }}" MODUQUAD-macOS/
+          cp auval.log MODUQUAD-macOS/auval.log 2>/dev/null || true
+          cp pluginval-AU.log pluginval-VST3.log MODUQUAD-macOS/ 2>/dev/null || true
+          cat > MODUQUAD-macOS/INSTALL.txt <<'TXT'
+          MODUQUAD (particledots). A four-peak stereo filter, inspired by the Make Noise QPAS (not affiliated).
+          One plugin, two ways to use it in Logic:
+            As a filter:        put it in an Audio FX slot: Audio Units > particledots > MODUQUAD.
+            Played by MIDI:     on a Software Instrument track, click the instrument slot and choose
+                                AU MIDI-controlled Effects > particledots > MODUQUAD. In MODUQUAD's Side Chain menu
+                                (top right of its window) pick the audio track to filter, and mute that audio track.
+                                Notes then ping the filters and move Frequency.
+
+          1. Unzip.
+          2. Open Terminal and run:   xattr -dr com.apple.quarantine ~/Downloads/MODUQUAD-macOS/*
+             (adjust the path if you unzipped elsewhere; this clears the "downloaded from internet" block)
+          3. Copy "MODUQUAD.component" to  ~/Library/Audio/Plug-Ins/Components/
+             Copy "MODUQUAD.vst3"      to  ~/Library/Audio/Plug-Ins/VST3/
+          4. In Logic: Settings > Plug-in Manager > rescan.
+          TXT
+          # Easy installer for Logic (double-click; same file in every plugin)
+          cp tools/install/Install-Unofficial-Plugin.command MODUQUAD-macOS/
+          chmod +x MODUQUAD-macOS/Install-Unofficial-Plugin.command
+          printf '\nEASY INSTALL (Logic, Audio Unit): double-click Install-Unofficial-Plugin.command in this folder. It asks for your Mac password once.\n' >> MODUQUAD-macOS/INSTALL.txt
+          [ -x MODUQUAD-macOS/Install-Unofficial-Plugin.command ] || { echo "::error::PACKAGE missing Install-Unofficial-Plugin.command"; exit 1; }
+          ditto -c -k --keepParent MODUQUAD-macOS MODUQUAD-macOS.zip
+          ls -l MODUQUAD-macOS MODUQUAD-macOS.zip
+          # Package contents are also written as annotations (readable through the API).
+          echo "::notice::PACKAGE archs: $(lipo -archs MODUQUAD-macOS/MODUQUAD.component/Contents/MacOS/MODUQUAD)"
+          unzip -Z MODUQUAD-macOS.zip | grep -E "Install-Unofficial|INSTALL.txt|auval.log|Contents/MacOS/MODUQUAD$" | while IFS= read -r line; do echo "::notice::ZIP: $line"; done
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: MODUQUAD-macOS
+          path: MODUQUAD-macOS.zip
+          if-no-files-found: error
+
+      # A second way to get the package, besides the Actions page: a private DRAFT release (only people with
+      # access to the repo can see it) holding the same zip. Older drafts of this kind are removed first.
+      # A failure here never fails the build.
+      - name: Private draft release with the package
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft and (.name | startswith("MODUQUAD test build"))) | .id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          gh release create "test-build-${GITHUB_RUN_NUMBER}" MODUQUAD-macOS.zip --draft --target "$GITHUB_SHA" \
+            --title "MODUQUAD test build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" \
+            --notes "Same package as the MODUQUAD-macOS artifact of this run. Draft: not public."
+          echo "::notice::DRAFT-RELEASE: created test-build-${GITHUB_RUN_NUMBER}"

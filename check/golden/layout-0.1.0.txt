@@ -1,0 +1,43 @@
+0 inputMode v1 | Input | range 0.0000..1.0000 step 1.0000 | default 0.000000 | choices Stereo;Mono
+1 level v1 | Level | range 0.0000..1.0000 step 0.0000 | default 0.700000
+2 freq v1 | Frequency | range 0.0000..1.0000 step 0.0000 | default 0.592717
+3 q v1 | Q | range 0.0000..1.0000 step 0.0000 | default 0.350000
+4 keyTrack v1 | Key track | range 0.0000..1.0000 step 1.0000 | default 1.000000 | switch
+5 pitchSnap v1 | Pitch Snap | range 0.0000..2.0000 step 1.0000 | default 0.000000 | choices Off;Semitones;Steps
+6 pitchScale v1 | Pitch Scale | range 0.0000..28.0000 step 1.0000 | default 0.000000 | choices Off;Major (Ionian);Dorian;Phrygian;Lydian;Mixolydian;Aeolian (Natural Minor);Locrian;Harmonic Minor;Melodic Minor;Harmonic Major;Hungarian Minor;Phrygian Dominant;Double Harmonic (Byzantine);Neapolitan Minor;Neapolitan Major;Enigmatic;Major Pentatonic;Minor Pentatonic;Blues;Hirajoshi;In Sen;Kumoi;Iwato;Whole Tone;Octatonic (Whole-Half);Octatonic (Half-Whole);Prometheus;Chromatic
+7 pitchKey v1 | Key | range 0.0000..11.0000 step 1.0000 | default 0.000000 | choices C;C#;D;D#;E;F;F#;G;G#;A;A#;B
+8 radiateL v1 | Radiate L | range 0.0000..1.0000 step 0.0000 | default 0.350000
+9 radiateR v1 | Radiate R | range 0.0000..1.0000 step 0.0000 | default 0.600000
+10 bang1Source v1 | !!¡¡ 1 source | range 0.0000..7.0000 step 1.0000 | default 1.000000 | choices Off;Notes;Input;Side chain;LFO 1;LFO 2;Envelope;Follower
+11 bang1Amount v1 | !!¡¡ 1 amount | range 0.0000..1.0000 step 0.0000 | default 0.300000
+12 bang2Source v1 | !!¡¡ 2 source | range 0.0000..7.0000 step 1.0000 | default 1.000000 | choices Off;Notes;Input;Side chain;LFO 1;LFO 2;Envelope;Follower
+13 bang2Amount v1 | !!¡¡ 2 amount | range 0.0000..1.0000 step 0.0000 | default 0.300000
+14 ping v1 | Notes ping | range 0.0000..1.0000 step 1.0000 | default 1.000000 | switch
+15 pingLevel v1 | Ping level | range 0.0000..1.0000 step 0.0000 | default 0.600000
+16 pingLength v1 | Ping length | range 0.0000..1.0000 step 0.0000 | default 0.300000
+17 outLeft v1 | Left out | range 0.0000..3.0000 step 1.0000 | default 0.000000 | choices LP;BP;HP;SP
+18 outRight v1 | Right out | range 0.0000..3.0000 step 1.0000 | default 0.000000 | choices LP;BP;HP;SP
+19 outMode v1 | Output | range 0.0000..1.0000 step 1.0000 | default 0.000000 | choices Stereo;Mono
+20 mix v1 | Mix | range 0.0000..1.0000 step 0.0000 | default 1.000000
+21 outLevel v1 | Out level | range -60.0000..12.0000 step 0.0000 | default 0.000000
+22 limit v1 | Limit | range 0.0000..1.0000 step 1.0000 | default 1.000000 | switch
+23 quality v1 | Quality | range 0.0000..2.0000 step 1.0000 | default 1.000000 | choices 2x;4x;8x
+24 lfo1Rate v1 | LFO 1 rate | range 0.0000..1.0000 step 0.0000 | default 0.400000
+25 lfo1Shape v1 | LFO 1 shape | range 0.0000..6.0000 step 1.0000 | default 0.000000 | choices Sine;Triangle;Saw up;Saw down;Square;Random steps;Random smooth
+26 lfo1Sync v1 | LFO 1 sync | range 0.0000..1.0000 step 1.0000 | default 0.000000 | switch
+27 lfo2Rate v1 | LFO 2 rate | range 0.0000..1.0000 step 0.0000 | default 0.550000
+28 lfo2Shape v1 | LFO 2 shape | range 0.0000..6.0000 step 1.0000 | default 0.000000 | choices Sine;Triangle;Saw up;Saw down;Square;Random steps;Random smooth
+29 lfo2Sync v1 | LFO 2 sync | range 0.0000..1.0000 step 1.0000 | default 0.000000 | switch
+30 envAttack v1 | Envelope attack | range 0.0000..1.0000 step 0.0000 | default 0.100000
+31 envDecay v1 | Envelope decay | range 0.0000..1.0000 step 0.0000 | default 0.400000
+32 followSpeed v1 | Follower speed | range 0.0000..1.0000 step 0.0000 | default 0.400000
+33 levelModSource v1 | Level mod source | range 0.0000..7.0000 step 1.0000 | default 0.000000 | choices Off;LFO 1;LFO 2;Envelope;Follower;Note sine;Feedback;Side chain
+34 levelModDepth v1 | Level mod depth | range -1.0000..1.0000 step 0.0000 | default 0.000000
+35 freqModSource v1 | Frequency mod source | range 0.0000..7.0000 step 1.0000 | default 0.000000 | choices Off;LFO 1;LFO 2;Envelope;Follower;Note sine;Feedback;Side chain
+36 freqModDepth v1 | Frequency mod depth | range -1.0000..1.0000 step 0.0000 | default 0.000000
+37 radLModSource v1 | Radiate L mod source | range 0.0000..7.0000 step 1.0000 | default 0.000000 | choices Off;LFO 1;LFO 2;Envelope;Follower;Note sine;Feedback;Side chain
+38 radLModDepth v1 | Radiate L mod depth | range -1.0000..1.0000 step 0.0000 | default 0.000000
+39 radRModSource v1 | Radiate R mod source | range 0.0000..8.0000 step 1.0000 | default 0.000000 | choices Same as Rad L;Off;LFO 1;LFO 2;Envelope;Follower;Note sine;Feedback;Side chain
+40 radRModDepth v1 | Radiate R mod depth | range -1.0000..1.0000 step 0.0000 | default 0.000000
+41 qModSource v1 | Q mod source | range 0.0000..7.0000 step 1.0000 | default 0.000000 | choices Off;LFO 1;LFO 2;Envelope;Follower;Note sine;Feedback;Side chain
+42 qModDepth v1 | Q mod depth | range -1.0000..1.0000 step 0.0000 | default 0.000000
